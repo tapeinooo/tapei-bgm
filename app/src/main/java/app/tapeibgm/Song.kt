@@ -14,22 +14,29 @@ data class ChordUi(
 )
 
 /** 音色のパラメータ（曲ごとにスタイルの範囲でランダムに決まる） */
-class Timbre(private val rng: Random, st: Style, dark: Float = 1f) {
+class Timbre(private val rng: Random, st: Style, dark: Float = 1f, private val fl: IntArray? = null) {
     private fun r(a: Float, b: Float): Float = a + (b - a) * rng.nextFloat()
+
+    // v5 の音色の個性（fl = [EP, パッド, ベース, ドラムキット] の番号）。fl が null（v1〜v4）なら何も変わらない
+    private fun fi(i: Int): Int = fl?.get(i) ?: 0
+    private fun m(i: Int, a: Float, b: Float, c: Float): Float =
+        if (fl == null) 1f else when (fi(i)) { 1 -> a; 2 -> b; 3 -> c; else -> 1f }
+    private fun mk(a: Float, b: Float, c: Float, d: Float): Float =
+        if (fl == null) 1f else when (fi(3)) { 0 -> a; 1 -> b; 2 -> c; else -> d }
 
     private val br = (if (st.bright > 1.2f) 1.2f else st.bright) * dark
 
-    val epIndex = r(0.07f, 0.2f) * br
-    val epDecay = r(0.9f, 2.4f)
-    val epSus = r(0.08f, 0.35f)
-    val epModDecay = r(0.12f, 0.5f)
-    val epTine = r(0.04f, 0.22f) * br
+    val epIndex = r(0.07f, 0.2f) * br * m(0, 0.9f, 0.55f, 1.5f)
+    val epDecay = r(0.9f, 2.4f) * m(0, 0.8f, 1.25f, 0.9f)
+    val epSus = r(0.08f, 0.35f) * m(0, 0.8f, 1.1f, 1.5f)
+    val epModDecay = r(0.12f, 0.5f) * m(0, 1f, 0.6f, 1.4f)
+    val epTine = r(0.04f, 0.22f) * br * m(0, 2.2f, 0.3f, 1.4f)
 
-    val padCut = r(700f, 2000f) * br
-    val padDetune = r(6f, 16f)
-    val padShape = r(0f, 0.7f)
-    val padAtk = r(0.25f, 1.2f)
-    val padRel = r(0.8f, 1.8f)
+    val padCut = r(700f, 2000f) * br * m(1, 1.35f, 1.1f, 0.7f)
+    val padDetune = r(6f, 16f) * m(1, 1.4f, 0.8f, 0.6f)
+    val padShape = r(0f, 0.7f) * m(1, 0.5f, 1.4f, 0.3f)
+    val padAtk = r(0.25f, 1.2f) * m(1, 1.6f, 0.5f, 1.3f)
+    val padRel = r(0.8f, 1.8f) * m(1, 1.4f, 1f, 1.2f)
     val padK = r(1.2f, 1.7f)
 
     val keysCut = r(1100f, 2800f) * br
@@ -43,20 +50,20 @@ class Timbre(private val rng: Random, st: Style, dark: Float = 1f) {
     val bellIdx = r(0.1f, 0.35f)
     val bellDecay = r(0.7f, 2.0f)
 
-    val bassH2 = r(0.2f, 0.7f)
-    val bassH3 = r(0f, 0.35f)
-    val bassDrive = r(1.0f, 2.2f)
-    val synBassCut = r(220f, 600f)
+    val bassH2 = r(0.2f, 0.7f) * m(2, 0.5f, 1.4f, 0.3f)
+    val bassH3 = r(0f, 0.35f) * m(2, 0.3f, 1.5f, 0f)
+    val bassDrive = r(1.0f, 2.2f) * m(2, 0.8f, 1.3f, 0.7f)
+    val synBassCut = r(220f, 600f) * m(2, 0.8f, 1.2f, 0.7f)
 
-    val kickF0 = r(95f, 170f)
-    val kickF1 = r(38f, 52f)
-    val kickDecay = r(0.12f, 0.3f)
-    val kickClick = r(0.2f, 0.9f)
-    val snareF = r(160f, 220f)
-    val snareTone = r(0.25f, 0.7f)
-    val snareDecay = r(0.07f, 0.16f)
-    val hatDecay = r(0.018f, 0.04f)
-    val ohatDecay = r(0.1f, 0.22f)
+    val kickF0 = r(95f, 170f) * mk(0.9f, 1.05f, 0.95f, 0.72f)
+    val kickF1 = r(38f, 52f) * mk(1f, 1f, 1f, 0.8f)
+    val kickDecay = r(0.12f, 0.3f) * mk(0.9f, 0.85f, 0.8f, 1.7f)
+    val kickClick = r(0.2f, 0.9f) * mk(0.6f, 1.2f, 0.3f, 0.3f)
+    val snareF = r(160f, 220f) * mk(0.9f, 1.05f, 1.1f, 0.95f)
+    val snareTone = r(0.25f, 0.7f) * mk(0.8f, 1.2f, 0.5f, 0.9f)
+    val snareDecay = r(0.07f, 0.16f) * mk(1.1f, 0.85f, 1.4f, 1f)
+    val hatDecay = r(0.018f, 0.04f) * mk(1.15f, 0.7f, 1.5f, 0.85f)
+    val ohatDecay = r(0.1f, 0.22f) * mk(1.1f, 0.8f, 1.3f, 0.9f)
 }
 
 /** エフェクトのパラメータ */
@@ -587,8 +594,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
-        /** いま新しく流す版。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
-        const val CURRENT_VER = 4
+        /** いま新しく流す版。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
+        const val CURRENT_VER = 5
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {

@@ -31,12 +31,17 @@ class DrumVoice {
 }
 
 /** シンセで作ったドラム（音源ファイルなし） */
-class DrumKit(private val tm: Timbre, var kickLen: Float = 1f, var gated: Boolean = false) {
+class DrumKit(private var tm: Timbre, var kickLen: Float = 1f, var gated: Boolean = false) {
     private val vs = Array(NV) { DrumVoice() }
     private var ns = 0x1F3D5B79
 
     companion object {
         const val NV = 12
+    }
+
+    /** v5：ドラムの音色セットを差し替える（鳴っている音はそのまま、次の音から） */
+    fun setTimbre(t: Timbre) {
+        tm = t
     }
 
     private fun noise(): Float {

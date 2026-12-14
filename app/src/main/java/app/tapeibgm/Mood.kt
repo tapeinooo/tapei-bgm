@@ -22,7 +22,7 @@ object Mood {
 
     /** v3 で使う暗めの進行（生成進行 gen3 もここに入る）。明るい長調・ミクソリディアン・カノン系・EDMアンセムなどは入らない */
     fun of(p: Prog): Int {
-        if (p.id == "gen3") return DARK
+        if (p.id == "gen3" || p.id == "gen5") return DARK
         if (p.minor) return DARK
         return if (DARK_MAJOR.contains(p.id)) DARK else BRIGHT
     }

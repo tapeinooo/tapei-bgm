@@ -35,8 +35,10 @@ class SegState(
     val dly: Float,
     val cho: Float,
     val crk: Float,
-    /** 流れの版（3 か 4）。4 はおだやかな BGM 版 */
-    val ver: Int = 3
+    /** 流れの版（3・4・5）。4 はおだやかな BGM 版、5 はそれに 1/f ゆらぎ・フレーズ構造などを足した版 */
+    val ver: Int = 3,
+    /** v5 の区間ごとの目盛り（v5 以外は null） */
+    val v5: V5? = null
 )
 
 object StreamGen {
@@ -290,6 +292,11 @@ object StreamGen {
                 }
             }
         }
+        val v5 = g.v5
+        if (g.ver >= 5 && v5 != null && v5.drumAct < 0.35f) {
+            // v5：ドラムの動きが小さいフレーズは、ハットを 4 分だけにする
+            for (s in 0 until 16) if (s % 4 != 0) v[Dr.HAT][s] = 0f
+        }
         val halfTime = g.half || (g.ver >= 4 && st(g.src[S_DRUM]).id == "dnb")
         if (halfTime) {
             val hasSn = sn.any { it > 0f }
@@ -391,12 +398,18 @@ object StreamGen {
         val cho0 = 0.15f + 0.3f * rng.nextFloat()
         val crk0 = crkMax * rng.nextFloat()
         if (v4) {
-            return SegState(
+            val s4 = SegState(
                 0, style, intArrayOf(style, style, style, style), -1, -1, tonic, prog, bpm,
                 bars0, on, lv0 - 1, sel, false, 0, pk,
                 swing0, 2400f + 900f * (cut0 - 3000f) / 2000f, 0.24f + 0.1f * (rev0 - 0.22f) / 0.18f,
-                0.04f + 0.08f * (dly0 - 0.05f) / 0.15f, 0.12f + 0.2f * (cho0 - 0.15f) / 0.3f, crk0, 4
+                0.04f + 0.08f * (dly0 - 0.05f) / 0.15f, 0.12f + 0.2f * (cho0 - 0.15f) / 0.3f, crk0, ver
             )
+            if (ver >= 5) {
+                val b0 = B(s4)
+                b0.prog = pickProg5(Random(mix(seed, 5_000_001)), listOf(s.id), minor)
+                return finish5(b0, 0, seed, Random(mix(seed, 5_000_002)), Plan5.secOf(seed, 0))
+            }
+            return s4
         }
         return SegState(
             0, style, intArrayOf(style, style, style, style), -1, -1, tonic, prog, bpm,
@@ -407,14 +420,15 @@ object StreamGen {
     /** 区間 k の状態（0 から小さな変化を重ねて作る） */
     fun stateAt(seed: Long, k: Int, mask: Long, ver: Int = 3): SegState {
         var s = initial(seed, mask, ver)
-        for (i in 1..k) s = mutate(s, Random(mix(seed, i)), mask)
+        for (i in 1..k) s = mutate(s, Random(mix(seed, i)), mask, seed)
         return s
     }
 
     /** 次の区間の状態 */
-    fun next(seed: Long, s: SegState, mask: Long): SegState = mutate(s, Random(mix(seed, s.k + 1)), mask)
+    fun next(seed: Long, s: SegState, mask: Long): SegState = mutate(s, Random(mix(seed, s.k + 1)), mask, seed)
 
-    fun mutate(s: SegState, rng: Random, mask: Long): SegState {
+    fun mutate(s: SegState, rng: Random, mask: Long, seed: Long = 0L): SegState {
+        if (s.ver >= 5) return mutate5(s, rng, mask, seed)
         val b = B(s)
         if (b.pend >= 0) {
             applyPending(b, rng)
@@ -439,6 +453,105 @@ object StreamGen {
             s.k + 1, b.style, b.src, b.tgt, b.pend, b.tonic, b.prog, b.bpm, bars, b.on, b.drumLv, b.sel, b.half, b.gh,
             b.pk, b.swing, b.cut, b.rev, b.dly, b.cho, b.crk, b.ver
         )
+    }
+
+    // ---------------- v5 ----------------
+
+    /** v5 の区間の長さ（フレーズ）：8 か 16 小節（進行の長さの倍数） */
+    private fun chooseBars5(prog: Prog, rng: Random, bridge: Boolean): Int {
+        val pb = progBars(prog)
+        val base = if (bridge) 8 else if (rng.nextInt(10) < 5) 8 else 16
+        return if (pb >= base) pb else if (base % pb == 0) base else ((base + pb - 1) / pb) * pb
+    }
+
+    /** v5 の進行：重みつきの確率でつないだ生成進行を多めに、ときどき名前つきの進行 */
+    private fun pickProg5(rng: Random, styleIds: List<String>, minor: Boolean): Prog {
+        if (rng.nextFloat() < 0.6f) return Harm5.make(Random(rng.nextLong()), minor, styleIds[0])
+        return pickProg(rng, styleIds, minor)
+    }
+
+    /** v5 の仕上げ：エネルギーの波で層を決め、1/f の目盛り（V5）をつけて SegState にする */
+    private fun finish5(b: B, k: Int, seed: Long, rng: Random, sec: IntArray): SegState {
+        val bars = chooseBars5(b.prog, rng, b.bridge)
+        val v = Plan5.build(seed, k, st(b.src[S_DRUM]).id, bars, sec, b.bridge)
+        if (b.pend < 0) {
+            val e = v.energy
+            val amb = st(b.style).id == "ambient"
+            b.on[L_SPARK] = false
+            b.on[L_DRUM] = e > (if (amb) 0.6f else 0.28f) && v.drumAct > 0.2f
+            b.on[L_BASS] = e > (if (amb) 0.4f else 0.18f)
+            b.on[L_KEYS] = e >= 0.12f
+            b.on[L_PAD] = if (e > 0.75f) rng.nextBoolean() else true
+            if (e <= 0.5f) b.on[L_ARP] = false
+            if (!(b.on[L_KEYS] || b.on[L_PAD])) b.on[L_PAD] = true
+            b.drumLv = if (e > 0.6f) 1 else 0
+        }
+        b.cut = clampF(2000f + 1500f * v.bright, 2000f, 3500f)
+        b.rev = clampF(0.2f + 0.18f * v.space, 0.2f, 0.38f)
+        b.dly = clampF(0.04f + 0.08f * v.space, 0.03f, 0.14f)
+        return SegState(
+            k, b.style, b.src, b.tgt, b.pend, b.tonic, b.prog, b.bpm, bars, b.on, b.drumLv, b.sel, b.half, b.gh,
+            b.pk, b.swing, b.cut, b.rev, b.dly, b.cho, b.crk, b.ver, v
+        )
+    }
+
+    /**
+     * v5 の区間（フレーズ）の変化。場面の頭（2〜4 フレーズごと）では大きく変える（進行・キー・ジャンル・グルーヴ）。
+     * それ以外のフレーズでは 1〜2 個の小さな変化（ドラム・ベース・コンピング・音色）。層・明るさ・空間は 1/f とエネルギーの波で決まる
+     */
+    private fun mutate5(s: SegState, rng: Random, mask: Long, seed: Long): SegState {
+        val b = B(s)
+        val k = s.k + 1
+        val sec = Plan5.secOf(seed, k)
+        val newSec = sec[1] == 0
+        if (b.pend >= 0) {
+            applyPending(b, rng)
+        } else {
+            if (b.tgt >= 0) morphStep(b, rng)
+            if (newSec) {
+                val n = 1 + rng.nextInt(2)
+                var done = 0
+                var guard = 0
+                while (done < n && guard < 12) {
+                    guard++
+                    when (rng.nextInt(6)) {
+                        0, 1 -> {
+                            b.prog = pickProg5(rng, styleIds(b), b.prog.minor)
+                            done++
+                        }
+                        2 -> {
+                            keyOp(b, rng)
+                            done++
+                        }
+                        3 -> if (genreOp(b, rng, mask)) done++
+                        4 -> {
+                            b.pk[P_COMP] = rng.nextInt(1000)
+                            b.pk[P_RHY] = rng.nextInt(1000)
+                            b.pk[P_BPAT1] = rng.nextInt(1000)
+                            b.pk[P_BPAT2] = rng.nextInt(1000)
+                            done++
+                        }
+                        else -> {
+                            b.half = !b.half
+                            for (j in b.sel.indices) b.sel[j] = rng.nextInt(1000)
+                            done++
+                        }
+                    }
+                }
+            } else {
+                val n = 1 + rng.nextInt(2)
+                for (j in 0 until n) {
+                    when (rng.nextInt(5)) {
+                        0 -> drumOp(b, rng)
+                        1 -> bassOp(b, rng)
+                        2, 3 -> compOp(b, rng)
+                        else -> timbreOp(b, rng)
+                    }
+                }
+            }
+        }
+        driftBpm(b, rng)
+        return finish5(b, k, seed, rng, sec)
     }
 
     private fun driftBpm(b: B, rng: Random) {
