@@ -49,7 +49,7 @@ fun SectionTitle(text: String) {
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Unit) {
     var favs by remember { mutableStateOf(Prefs.favorites()) }
-    var enabled by remember { mutableStateOf(Prefs.enabledGenres7()) }
+    var enabled by remember { mutableStateOf(Prefs.enabledFlavours8()) }
     var length by remember { mutableIntStateOf(Prefs.songLength) }
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
@@ -88,22 +88,23 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
         UpdateSection()
 
         Panel {
-            SectionTitle("流すジャンル")
-            val rows = Genres7.all.chunked(2)
+            SectionTitle("ミニマルテクノの味")
+            val rows = (0 until Fl8.N).chunked(2)
             for (row in rows) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (st in row) {
-                        Chip(st.ja, enabled.contains(st.id)) {
-                            val on = enabled.contains(st.id)
-                            if (!(on && enabled.count { Genres7.has(it) } <= 1)) {
-                                Prefs.setGenre7Enabled(st.id, !on)
-                                enabled = Prefs.enabledGenres7()
+                    for (k in row) {
+                        val id = Fl8.ids[k]
+                        Chip(Fl8.ja[k], enabled.contains(id)) {
+                            val on = enabled.contains(id)
+                            if (!(on && enabled.count { Fl8.has(it) } <= 1)) {
+                                Prefs.setFlavour8Enabled(id, !on)
+                                enabled = Prefs.enabledFlavours8()
                             }
                         }
                     }
                 }
             }
-            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（シンプルなループで、ジャンルの個性はドラムと鍵盤の音で出します）", color = Pal.Muted, fontSize = 11.sp)
+            Text("オフにした味は、次に ⏭ を押したときや起動したときから流れません（区切りのない 1 本の流れで、味はゆっくり移り変わります）", color = Pal.Muted, fontSize = 11.sp)
         }
 
         Panel {

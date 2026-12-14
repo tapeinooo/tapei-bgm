@@ -140,7 +140,20 @@ object Prefs {
     }
 
     /** 新しい流れ（v7）が使うジャンルの bit 集合（Genres7 の並び順の番号。設定でオンのもの） */
-    fun streamMask(): Long = Genres7.maskOf(enabledGenres7())
+    fun streamMask(): Long = Fl8.maskOf(enabledFlavours8())
+
+    /** v8 のミニマルの味（設定でオンのもの）。保存がなければ全部オン */
+    fun enabledFlavours8(): Set<String> {
+        val s = p().getStringSet("flavours8", null)
+        if (s == null) return HashSet(Fl8.ids.toList())
+        return HashSet(s)
+    }
+
+    fun setFlavour8Enabled(id: String, on: Boolean) {
+        val cur = HashSet(enabledFlavours8())
+        if (on) cur.add(id) else cur.remove(id)
+        p().edit().putStringSet("flavours8", cur).apply()
+    }
 
     /** 曲の長さ 0=短め 1=ふつう 2=長め */
     var songLength: Int

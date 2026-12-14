@@ -181,7 +181,8 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             if (np.genre.isNotEmpty()) Tag(np.genre, Pal.Purple)
             if (np.keyName.isNotEmpty()) Tag(np.keyName, Pal.Purple)
             if (np.bpm > 0) Tag("♩ ${np.bpm}", Pal.Purple)
-            if (np.ver >= 7 && np.morph.startsWith("ミックス中")) Tag("ミックス中", Pal.Mint)
+            if (np.ver >= 8 && !np.morph.contains("×")) Tag(np.morph, Pal.Mint)
+            else if (np.ver == 7 && np.morph.startsWith("ミックス中")) Tag("ミックス中", Pal.Mint)
             if (!np.stream && np.sectionName.isNotEmpty()) Tag(np.sectionName, Pal.Mint)
         }
 
@@ -218,7 +219,9 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
         // 変化のようす（v3）／曲の進み具合（昔の曲）
         if (np.stream) {
             val left = np.barsLeft + 1
-            val txt = if (np.ver >= 7) {
+            val txt = if (np.ver >= 8) {
+                "${np.morph}  ·  あと $left 小節で次の変化点"
+            } else if (np.ver >= 7) {
                 "${np.morph}  ·  あと $left 小節で次のトラック"
             } else if (np.ver >= 6) {
                 if (np.morph.isNotEmpty()) np.morph else "あと $left 小節でつなぎ"
@@ -285,6 +288,12 @@ fun MainCard(np: NowPlaying, modifier: Modifier = Modifier) {
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (np.ver >= 8) {
+            Text(np.progAlt, color = Pal.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SeqView(np, Modifier.fillMaxWidth().weight(1.2f).heightIn(min = 60.dp))
+            Spectrum(np.spectrum, Modifier.fillMaxWidth().weight(0.8f).heightIn(min = 24.dp))
+            return@Column
+        }
         // コードのカード（多いときは、いまのコードを含む 8 個だけ）
         val all = np.chords.withIndex().toList()
         val pageStart = if (all.size <= 8) 0 else (maxOf(np.chordIndex, 0) / 8) * 8
@@ -325,6 +334,48 @@ fun MainCard(np: NowPlaying, modifier: Modifier = Modifier) {
         // 余った高さはスペクトルと鍵盤で分け合う
         Spectrum(np.spectrum, Modifier.fillMaxWidth().weight(0.8f).heightIn(min = 24.dp))
         Piano(np, Modifier.fillMaxWidth().weight(1.2f).heightIn(min = 40.dp))
+    }
+}
+
+/** v8：ステップシーケンサー風の表示（16 ステップ × 鳴っている層。いまのステップを明るく） */
+@Composable
+fun SeqView(np: NowPlaying, modifier: Modifier) {
+    val paint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.LEFT
+            typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+    Canvas(modifier) {
+        val rows = np.seqNames.size
+        if (rows == 0) return@Canvas
+        val w = this.size.width
+        val h = this.size.height
+        val labelW = 46.dp.toPx()
+        val gap = 2.dp.toPx()
+        val cw = (w - labelW - gap * 15) / 16f
+        val rh = (h - gap * (rows - 1)) / rows
+        paint.textSize = (rh * 0.6f).coerceAtMost(11.sp.toPx())
+        paint.color = Pal.Muted.toArgb()
+        for (r in 0 until rows) {
+            val y = r * (rh + gap)
+            drawIntoCanvas { it.nativeCanvas.drawText(np.seqNames[r], 0f, y + rh * 0.75f, paint) }
+            for (s in 0 until 16) {
+                val v = np.seqSteps.getOrElse(r * 16 + s) { 0 }
+                val cur = s == np.step
+                val base = if (r == 0) Pal.Amber else if (r == 1) Pal.Purple else Pal.Mint
+                val col = if (v == 2) (if (cur) Color.White else base)
+                else if (v == 1) base.copy(alpha = 0.25f)
+                else if (cur) Pal.Border else Pal.Card2
+                drawRoundRect(
+                    color = col,
+                    topLeft = Offset(labelW + s * (cw + gap), y),
+                    size = Size(cw, rh),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+            }
+        }
     }
 }
 

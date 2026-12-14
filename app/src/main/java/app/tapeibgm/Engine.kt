@@ -56,7 +56,12 @@ data class NowPlaying(
     val tonesPc: IntArray = IntArray(0),
     val flats: Boolean = false,
     val progress: Float = 0f,
-    val spectrum: FloatArray = FloatArray(24)
+    val spectrum: FloatArray = FloatArray(24),
+    /** v8：ステップ表示の行の名前と、16 ステップぶんの値（0=なし 1=鳴らない層の音 2=鳴る音）を行ごとに並べたもの。step は今のステップ（なければ -1） */
+    val seqNames: List<String> = emptyList(),
+    val seqSteps: IntArray = IntArray(0),
+    val seqActive: IntArray = IntArray(0),
+    val step: Int = -1
 )
 
 /** 簡単なスペクトル表示用（512 点 FFT を 24 本の帯にまとめる） */
@@ -225,7 +230,8 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 7) Stream7Renderer(seed, seg, mask)
+        if (ver >= 8) Stream8Renderer(seed, seg, mask)
+        else if (ver >= 7) Stream7Renderer(seed, seg, mask)
         else if (ver >= 6) Stream6Renderer(seed, seg, mask)
         else if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 5) 5 else if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
 
@@ -440,6 +446,10 @@ object Engine {
                     }
                     skipReq = false
                     cur = c
+                } else if (skipReq && !hasPending && nxt == null && c is Stream8Renderer) {
+                    // v8：⏭ は「いま変える」。次のフレーズの区切りで、いくつかの層がまとめて変わる
+                    c.nudge()
+                    skipReq = false
                 } else if (hasPending || skipReq) {
                     if (nxt != null) {
                         c = nxt
