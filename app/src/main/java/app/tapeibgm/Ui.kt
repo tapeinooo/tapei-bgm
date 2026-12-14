@@ -173,7 +173,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
 
         // ダッシュボード（開くと、残りの高さを使う。層の一覧だけが中でスクロールする）
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = open,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
