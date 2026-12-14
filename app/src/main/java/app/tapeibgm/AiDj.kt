@@ -53,7 +53,18 @@ object AiDj {
         call(np, r)
     }
 
-    private fun call(np: NowPlaying, r: Stream10Renderer) {
+    /** 「DJにひとこと」：自由な言葉を状態と一緒に送る（AI がオンでキーがあるときだけ） */
+    fun say(text: String, np: NowPlaying, r: Stream10Renderer) {
+        val t = text.trim().take(80)
+        if (t.isEmpty() || !Prefs.aiOn) return
+        if (busy) {
+            intent.value = "いま考え中です。少し待ってね"
+            return
+        }
+        call(np, r, t)
+    }
+
+    private fun call(np: NowPlaying, r: Stream10Renderer, userText: String = "") {
         val key = Prefs.aiKey
         if (key.isEmpty()) {
             status.value = "キーが入っていません"
@@ -64,7 +75,7 @@ object AiDj {
         gapMs = (180_000L + Random.nextInt(120_001))
         val model = Prefs.aiModel
         val prompt = try {
-            buildState(np).toString()
+            buildState(np, userText).toString()
         } catch (e: Exception) {
             busy = false
             return
@@ -72,7 +83,8 @@ object AiDj {
         scope.launch {
             try {
                 val text = ask(key, model, prompt)
-                val d = parse(text)
+                val sf = Engine.sleepFrac()
+                val d = parse(text, Prefs.request == 0 && sf >= 0f && sf < 0.15f)
                 if (d != null) {
                     r.queue(d)
                     intent.value = d.intent
@@ -90,8 +102,17 @@ object AiDj {
 
     private fun stamp(): String = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
 
-    private fun buildState(np: NowPlaying): JSONObject {
+    private fun buildState(np: NowPlaying, userText: String = ""): JSONObject {
         val o = JSONObject()
+        if (np.ver >= 11) {
+            val rq = JSONObject()
+            rq.put("selected", Req10.ids[np.reqMode.coerceIn(0, 5)])
+            rq.put("active", Req10.ids[np.reqEff.coerceIn(0, 5)])
+            val sf = Engine.sleepFrac()
+            if (sf >= 0f) rq.put("sleepTimerLeftFraction", Math.round(sf * 100f) / 100.0)
+            o.put("request", rq)
+        }
+        if (userText.isNotEmpty()) o.put("userRequest", userText)
         val fl = JSONObject()
         for (i in 0 until Fl10.N) if (i < np.flavW.size && np.flavW[i] > 0.02f) fl.put(Fl10.ids[i], Math.round(np.flavW[i] * 100f) / 100.0)
         o.put("flavourWeights", fl)
@@ -142,7 +163,10 @@ object AiDj {
         "You are the DJ brain of a calm minimal techno BGM generator. Rules: no melodies; sparse moments (kick only, single pulse, bass only) are good; " +
             "respect the user's likes and dislikes (userLikes, userDislikes, biasFactor) but keep about a quarter of your choices exploratory and never lock into one sound; " +
             "change things gradually. Reply with ONLY one JSON object, exactly this shape and no other keys: " +
-            "{\"intent\":\"short Japanese phrase (<=20 chars)\",\"flavourTarget\":{\"<flavour id>\":0.0-1.0,...},\"bpmTarget\":116-129,\"swapLanes\":[\"kick|bass|stab|perc\"],\"preferDesigns\":[\"K3\"],\"avoidDesigns\":[\"B2\"],\"event\":\"one of available.events\",\"density\":\"sparse|mid|full\"}. " +
+            "{\"intent\":\"short Japanese phrase (<=20 chars)\",\"flavourTarget\":{\"<flavour id>\":0.0-1.0,...},\"bpmTarget\":116-129,\"swapLanes\":[\"kick|bass|stab|perc\"],\"preferDesigns\":[\"K3\"],\"avoidDesigns\":[\"B2\"],\"event\":\"one of available.events\",\"density\":\"sparse|mid|full\",\"levelAdjust\":{\"kick|bass|stab|perc\":0.4-1.4},\"requestMode\":\"focus|groove|chill|deep|sleep\",\"reply\":\"short Japanese reply to userRequest (<=30 chars)\"}. " +
+            "If userRequest is present, follow it first (e.g. more dub -> flavourTarget dub/deep, thicker bass -> levelAdjust bass up, fewer hats -> perc down) and answer with reply. " +
+            "request.selected=auto means you decide the profile: you may set requestMode now and then (at most once every ~5 minutes), moving gradually; choose sleep only if request.sleepTimerLeftFraction < 0.15. " +
+            "If request.selected is not auto, do not send requestMode; stay within that request's mood. " +
             "Use only ids from the available lists. Omit fields you do not want to change."
 
     private fun ask(key: String, model: String, prompt: String): String {
@@ -175,7 +199,7 @@ object AiDj {
     }
 
     /** 返事を確かめて、知っているものだけを拾う（範囲に収める） */
-    internal fun parse(text: String): Dir10? {
+    internal fun parse(text: String, allowSleep: Boolean = false): Dir10? {
         var t = text.trim()
         val a = t.indexOf('{')
         val b = t.lastIndexOf('}')
@@ -188,6 +212,20 @@ object AiDj {
         }
         val d = Dir10(0, "d")
         d.intent = o.optString("intent", "").trim().take(24)
+        val reply = o.optString("reply", "").trim()
+        if (reply.isNotEmpty()) d.intent = reply.take(40)
+        val lj = o.optJSONObject("levelAdjust")
+        if (lj != null) {
+            val h = HashMap<String, Float>()
+            for (k in LANES) {
+                if (!lj.has(k)) continue
+                val v = lj.optDouble(k, 1.0).toFloat()
+                if (!v.isNaN()) h[k] = v.coerceIn(0.4f, 1.4f)
+            }
+            if (h.isNotEmpty()) d.la = h
+        }
+        val rmi = Req10.idOf(o.optString("requestMode", ""))
+        if (rmi in 1..4 || (rmi == 5 && allowSleep)) d.rm = rmi
         val ft = o.optJSONObject("flavourTarget")
         if (ft != null) {
             val f = FloatArray(Fl10.N)

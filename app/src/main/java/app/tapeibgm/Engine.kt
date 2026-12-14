@@ -68,7 +68,10 @@ data class NowPlaying(
     val dens: Int = -1,
     val bpmBand: Int = 0,
     val bar: Int = 0,
-    val beatPhase: Float = 0f
+    val beatPhase: Float = 0f,
+    /** v11：選んだリクエスト（0=おまかせ）と、いま実際に使っているリクエスト（1〜5） */
+    val reqMode: Int = 0,
+    val reqEff: Int = 0
 )
 
 /** 曲を作って鳴らす本体。画面とサービスから使う（1 つだけ） */
@@ -146,7 +149,7 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg))
+        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11)
         else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
@@ -258,6 +261,51 @@ object Engine {
 
     fun setSleepMinutes(min: Int) {
         sleepEnd.value = if (min <= 0) 0L else SystemClock.elapsedRealtime() + min * 60_000L
+        autoSleepFor = 0L
+        sleepTotalMs = min * 60_000L
+        if (min <= 0 && Prefs.request == 0) live?.setRequest(0)
+    }
+
+    // ---- v11：リクエスト ----
+    @Volatile private var autoSleepFor = 0L
+    @Volatile private var sleepTotalMs = 0L
+
+    /** リクエストを選ぶ（0=おまかせ）。選びは端末の中に残る */
+    fun setRequest(m: Int) {
+        Prefs.request = m
+        live?.setRequest(m)
+    }
+
+    /** 0=もっと静かに 1=もっと動きを 2=テンポ↑ 3=テンポ↓ */
+    fun nudgeReq(n: Int) {
+        live?.nudgeReq(n)
+    }
+
+    /** AI へのひとこと（AI がオンでキーがあるときだけ） */
+    fun aiSay(text: String) {
+        val c = live ?: return
+        AiDj.say(text, _state.value, c)
+    }
+
+    /** おやすみタイマーの残り（1→0）。タイマーがなければ -1 */
+    fun sleepFrac(): Float {
+        val se = sleepEnd.value
+        if (se <= 0L) return -1f
+        val left = se - SystemClock.elapsedRealtime()
+        val tot = if (sleepTotalMs > 0L) sleepTotalMs else Prefs.sleepMinutes * 60_000L
+        if (tot <= 0L) return -1f
+        val f = left.toFloat() / tot.toFloat()
+        return if (f < 0f) 0f else if (f > 1f) 1f else f
+    }
+
+    private fun v11Tick(l: Stream10Renderer) {
+        l.setSleepLeft(sleepFrac())
+        val se = sleepEnd.value
+        if (se > 0L && Prefs.request == 0 && autoSleepFor != se && se - SystemClock.elapsedRealtime() < 10 * 60_000L) {
+            autoSleepFor = se
+            l.autoSleep()
+        }
+        Learn.curMode = _state.value.reqEff
     }
 
     fun shutdown() {
@@ -520,6 +568,7 @@ object Engine {
                         live = l10
                         if (l10 != null && wantPlay) {
                             Learn.tick(2f * B / SR / 60f)
+                            if (_state.value.ver >= 11) v11Tick(l10)
                             AiDj.tick(_state.value, l10)
                         }
                     }

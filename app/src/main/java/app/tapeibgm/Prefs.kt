@@ -187,6 +187,11 @@ object Prefs {
         p().edit().putStringSet("flavours8", cur).apply()
     }
 
+    /** v11：DJ へのリクエスト 0=おまかせ 1=集中 2=ノリ 3=チル 4=ディープ 5=おやすみ */
+    var request: Int
+        get() = p().getInt("request", 0).coerceIn(0, 5)
+        set(v) = p().edit().putInt("request", v.coerceIn(0, 5)).apply()
+
     /** 曲の長さ 0=短め 1=ふつう 2=長め */
     var songLength: Int
         get() = p().getInt("length", 1)

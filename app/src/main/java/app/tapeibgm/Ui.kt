@@ -244,6 +244,9 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             }
         }
 
+        // v11：DJ へのリクエスト（おまかせ・集中・ノリ…）とつまみ
+        if (np.ver >= 11) RequestBar(np)
+
         // 操作ボタン（親指が届く下のほう）
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (np.ver >= 10) 8.dp else 14.dp)) {
             CircleBtn(

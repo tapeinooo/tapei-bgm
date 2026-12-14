@@ -231,6 +231,13 @@ class Dir10(var ph: Int, val kind: String) {
     var avoid: ArrayList<String>? = null
     var ev = ""
     var dens = -1
+    // v11：リクエスト(q)・つまみ(z)・おやすみの残り(s)・AI の層の強さ(la)と提案(rm)
+    var req = 0
+    var auto = false
+    var nz = 0
+    var fr = -1f
+    var la: HashMap<String, Float>? = null
+    var rm = -1
 
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -244,7 +251,20 @@ class Dir10(var ph: Int, val kind: String) {
             o.put("m", m)
         }
         putList(o, "sw", sw)
+        if (kind == "q") {
+            o.put("rq", req)
+            if (auto) o.put("a", 1)
+        }
+        if (kind == "z") o.put("nz", nz)
+        if (kind == "s") o.put("fr", fr.toDouble())
         if (kind == "d") {
+            val l = la
+            if (l != null && l.isNotEmpty()) {
+                val m = JSONObject()
+                for ((k, v) in l) m.put(k, Math.round(v * 100f) / 100.0)
+                o.put("la", m)
+            }
+            if (rm >= 0) o.put("rm", rm)
             o.put("i", intent)
             val f = flav
             if (f != null) {
@@ -304,6 +324,21 @@ class Dir10(var ph: Int, val kind: String) {
             d.avoid = getList(o, "av")
             d.ev = o.optString("e", "")
             d.dens = o.optInt("d", -1)
+            d.req = o.optInt("rq", 0)
+            d.auto = o.optInt("a", 0) == 1
+            d.nz = o.optInt("nz", 0)
+            d.fr = o.optDouble("fr", -1.0).toFloat()
+            d.rm = o.optInt("rm", -1)
+            val lj = o.optJSONObject("la")
+            if (lj != null) {
+                val h = HashMap<String, Float>()
+                val it2 = lj.keys()
+                while (it2.hasNext()) {
+                    val k = it2.next()
+                    h[k] = lj.optDouble(k, 1.0).toFloat()
+                }
+                d.la = h
+            }
             return d
         }
     }
@@ -339,7 +374,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -435,6 +470,22 @@ class Plan10(val seed: Long, mask: Long) {
     @Volatile var logJson = "[]"
     @Volatile var swapStamp = 0
     @Volatile var aiIntent = ""
+
+    // ---- v11：リクエスト（目標の形に近づく）----
+    var reqMode = 0
+    var effMode = 1
+    private var autoNext = 0
+    private var sleepStart = 0
+    @Volatile var sleepLeft = -1f
+    private var sleepFr = -1f
+    private var nzE = 0
+    private var bpmOff = 0f
+    private var bpmKick = 0f
+    private val cur = FloatArray(Req10.SIZE)
+    private var curInit = false
+    private val laneAdj = floatArrayOf(1f, 1f, 1f, 1f)
+    private var kdFrom = -1
+    private var kdTo = -1
 
     // すかすかの場面
     var spFrom = -1
@@ -533,12 +584,47 @@ class Plan10(val seed: Long, mask: Long) {
             applyDir(d)
             d = live.poll()
         }
+        val sl = sleepLeft
+        if (v11 && effMode == 5 && sl >= 0f) {
+            val sd = Dir10(p, "s")
+            sd.fr = sl
+            synchronized(log) { log.add(sd) }
+            applyDir(sd)
+        }
         synchronized(log) { rebuildLog() }
     }
 
     private fun applyDir(d: Dir10) {
         when (d.kind) {
             "n" -> heavyNow = true
+            "q" -> if (v11) {
+                if (d.auto) {
+                    if (reqMode == 0) {
+                        setEff(5)
+                        autoNext = Int.MAX_VALUE
+                    }
+                } else {
+                    reqMode = d.req.coerceIn(0, 5)
+                    nzE = 0
+                    bpmOff = 0f
+                    if (reqMode == 0) autoNext = phrase else setEff(reqMode)
+                }
+            }
+            "z" -> if (v11) {
+                when (d.nz) {
+                    0 -> nzE = maxOf(-3, nzE - 1)
+                    1 -> nzE = minOf(3, nzE + 1)
+                    2 -> {
+                        bpmOff = minOf(6f, bpmOff + 2f)
+                        bpmKick += 2f
+                    }
+                    else -> {
+                        bpmOff = maxOf(-6f, bpmOff - 2f)
+                        bpmKick -= 2f
+                    }
+                }
+            }
+            "s" -> sleepFr = d.fr
             "b" -> {
                 val b = d.bias
                 if (b != null) bias = b
@@ -582,9 +668,89 @@ class Plan10(val seed: Long, mask: Long) {
                     densLock = phrase + 6
                 }
                 aiIntent = d.intent
+                if (v11) {
+                    val la = d.la
+                    if (la != null) {
+                        for ((k, x) in la) {
+                            val i = when (k) {
+                                "kick" -> 0
+                                "bass" -> 1
+                                "stab" -> 2
+                                "perc" -> 3
+                                else -> -1
+                            }
+                            if (i >= 0) laneAdj[i] = clampF(x, 0.4f, 1.4f)
+                        }
+                    }
+                    if (d.rm in 1..5 && reqMode == 0 && effMode != d.rm) {
+                        setEff(d.rm)
+                        autoNext = phrase + 24
+                    }
+                }
             }
         }
     }
+
+    private fun setEff(m: Int) {
+        effMode = m
+        if (m == 5) {
+            sleepStart = phrase
+            sleepFr = -1f
+        }
+    }
+
+    /** おやすみの勢い（1=ふつう → 0=ほぼ無音）。タイマーがあれば残り時間、なければ約 9 分かけて下げる */
+    private fun sleepE(p: Int): Float {
+        if (effMode != 5) return 1f
+        if (sleepFr >= 0f) return clampF(sleepFr, 0f, 1f)
+        return clampF(1f - (p - sleepStart) / 36f, 0.12f, 1f)
+    }
+
+    private fun pickAuto(rq: Random, p: Int) {
+        val ps = FloatArray(6)
+        for (i in 1..4) ps[i] = 1f
+        if (p > 0 && effMode in 1..4) ps[effMode] = 0f
+        if (rq.nextFloat() >= 0.25f) for (i in 1..4) ps[i] *= bf("R$i")
+        val m = weighted(rq, ps).coerceIn(1, 4)
+        lastUsed["R$m"] = p
+        setEff(m)
+        autoNext = p + 19 + rq.nextInt(39)
+    }
+
+    /** v11：リクエストの目標へ 1 フレーズごとに近づく（1〜3 フレーズでなめらかに） */
+    private fun v11Update(p: Int) {
+        val rq = Random(StreamGen.mix(seed xor 0x9E11L, p))
+        if (reqMode == 0 && p >= autoNext) pickAuto(rq, p)
+        val tgt = Req10.target(effMode, sleepE(p))
+        if (!curInit) {
+            for (i in cur.indices) cur[i] = tgt[i]
+            curInit = true
+        } else {
+            for (i in cur.indices) cur[i] += (tgt[i] - cur[i]) * 0.45f
+        }
+        for (i in laneAdj.indices) laneAdj[i] += (1f - laneAdj[i]) * 0.12f
+        if (p >= densLock) {
+            val dn = cur[Req10.DN] + 0.4f * nzE
+            densTarget = if (dn < 0.6f) 0 else if (dn < 1.4f) 1 else 2
+        }
+        if (p == 0) return
+        val bar0 = 8 * p
+        val kk = cur[Req10.KK]
+        val kr = rq.nextFloat()
+        val kl = rq.nextInt(4)
+        if (kk < 0.8f && bar0 >= kdTo + (if (kk > 0.25f) 8 else 0) && kr < 0.85f - kk) {
+            kdFrom = bar0
+            kdTo = bar0 + 8 * (if (kk <= 0.1f) 2 else 1 + kl % (if (kk < 0.3f) 3 else 2))
+        }
+        val pr = rq.nextInt(3)
+        if (effMode == 5 && sleepE(p) < 0.35f && forceEv < 0 && pr == 0 && evFree(bar0)) {
+            forceEv = if (rq.nextBoolean()) 9 else 6
+        }
+    }
+
+    private fun isHighPerc(k: Int): Boolean = k == 0 || k == 1 || k == 3 || k == 6 || k == 12 || k == 13
+
+    private fun netaPct(): Int = if (v11 && curInit) (60f * clampF(cur[Req10.NT], 0f, 1.2f)).toInt() else 60
 
     /** 好みの倍率（学習済みの値。まだ評価のないものは少し有利、最近使っていないものも少し有利） */
     private fun bf(k: String): Float {
@@ -675,6 +841,7 @@ class Plan10(val seed: Long, mask: Long) {
     private fun pickFlavour(r: Random): Int {
         val ps = FloatArray(Fl10.N)
         for (i in enabled) ps[i] = Fl10.pickWt[i]
+        if (v11 && curInit) for (i in enabled) ps[i] *= 0.15f + 3f * cur[Req10.FL + i]
         if (enabled.size > 2) {
             for (h in tgtHist) if (h >= 0) ps[h] = 0f
             if (target >= 0) ps[target] = 0f
@@ -1242,6 +1409,13 @@ class Plan10(val seed: Long, mask: Long) {
         val ps = floatArrayOf(1f, 0.8f, 0.8f, 0.7f, 0.9f, 0.9f, 0.9f, 0.9f, 0.7f, 0.8f)
         val dm = if (densTarget == 0) 1.6f else if (densTarget == 2) 0.6f else 1f
         for (i in 6..9) ps[i] *= dm
+        if (v11 && curInit) {
+            val f = clampF(cur[Req10.EV] * (1f + 0.15f * nzE), 0.2f, 1.5f)
+            ps[0] *= f * f
+            ps[1] *= f
+            ps[3] *= f
+            if (f < 0.65f) ps[0] = 0f
+        }
         if (!free) {
             ps[0] = 0f
             ps[1] = 0f
@@ -1360,9 +1534,15 @@ class Plan10(val seed: Long, mask: Long) {
         phrase = p
         chg = ""
         val r = Random(StreamGen.mix(seed xor 0x9D44L, p))
+        val rq11 = Random(StreamGen.mix(seed xor 0x9E12L, p))
         applyEvents(p)
+        if (v11) v11Update(p)
         if (p == 0) {
             initState(r)
+            if (v11) {
+                bpm = clampF(bpm, bpmLo11(), bpmHi11())
+                bpmFrom = bpm
+            }
             return
         }
         val bar0 = 8 * p
@@ -1383,12 +1563,17 @@ class Plan10(val seed: Long, mask: Long) {
         }
         if (bw > 0f) tb = tb * 0.7f + (bc / bw) * 0.3f
         bpm += (r.nextFloat() - 0.5f) * 0.8f + (tb - bpm) * 0.05f
+        if (v11) {
+            bpm += bpmKick
+            bpmKick = 0f
+        }
         if (bpmGoal > 0f) {
             bpm += clampF(bpmGoal - bpm, -0.8f, 0.8f)
             if (abs(bpm - bpmGoal) < 0.3f) bpmGoal = -1f
         }
+        if (v11) bpm += clampF(clampF(bpm, bpmLo11(), bpmHi11()) - bpm, -1.5f, 1.5f)
         bpm = clampF(bpm, 116f, 129f)
-        if (p >= densLock && p % 4 == 1) densTarget = weighted(r, applyBias(r, floatArrayOf(0.25f, 0.45f, 0.3f), "D"))
+        if (!v11 && p >= densLock && p % 4 == 1) densTarget = weighted(r, applyBias(r, floatArrayOf(0.25f, 0.45f, 0.3f), "D"))
 
         // 味の重みは、3〜5 分ごとに目標が変わり、はっきり動く
         if (heavy || p >= dwellUntil) {
@@ -1400,7 +1585,8 @@ class Plan10(val seed: Long, mask: Long) {
         val df = dirFlav
         val useDf = df != null && p <= dirFlavUntil
         for (i in 0 until Fl10.N) {
-            val goal = if (useDf && df != null) df[i] else if (i == target) 1f else 0f
+            val g0 = if (useDf && df != null) df[i] else if (i == target) 1f else 0f
+            val goal = if (v11 && curInit) 0.55f * g0 + 0.45f * cur[Req10.FL + i] else g0
             w[i] += (goal - w[i]) * rate
             if (!enabled.contains(i)) w[i] = 0f
         }
@@ -1432,14 +1618,16 @@ class Plan10(val seed: Long, mask: Long) {
         if (activeCount() < 2) lines.add(newLine(r, bar0, null))
 
         // 1〜3 本の層が小さな変化
-        mutateLanes(r, heavy)
+        val mf = if (v11 && curInit) clampF(cur[Req10.MU] * (1f + 0.15f * nzE), 0.3f, 1.6f) else 1f
+        if (!v11 || heavy || rq11.nextFloat() < 0.45f + 0.55f * minOf(mf, 1f)) mutateLanes(r, heavy)
+        if (v11 && !heavy && mf > 1f && rq11.nextFloat() < mf - 1f) mutateLanes(r, false)
 
         // パーカッションの出入り・入れ替え（16 小節の区切り）
-        if (heavy || (p % 2 == 0 && r.nextFloat() < 0.45f)) churn(r, bar0)
+        if (heavy || (p % 2 == 0 && r.nextFloat() < 0.45f * mf)) churn(r, bar0)
 
         // ベース（と、ときどきキックとキー）の入れ替え（32 小節の区切り）
         var keyMoved = false
-        if (heavy || (p % 4 == 0 && r.nextFloat() < 0.45f)) {
+        if (heavy || (p % 4 == 0 && r.nextFloat() < 0.45f * mf)) {
             newBass(r, bar0)
             chg = "ベース入れ替え中"
             if (r.nextInt(if (heavy) 2 else 3) == 0) newKick(r)
@@ -1451,7 +1639,7 @@ class Plan10(val seed: Long, mask: Long) {
         }
         if (keyMoved) {
             newStab(r, bar0, stabOn)
-        } else if ((heavy && r.nextBoolean()) || (p % 4 == 2 && r.nextFloat() < 0.45f)) {
+        } else if ((heavy && r.nextBoolean()) || (p % 4 == 2 && r.nextFloat() < 0.45f * mf)) {
             newStab(r, bar0, false)
             chg = if (stabOn) "スタブ入れ替え中" else "スタブ抜け"
         }
@@ -1470,7 +1658,8 @@ class Plan10(val seed: Long, mask: Long) {
             if (r.nextBoolean()) arrangeEvent(r, bar0)
         } else if (p >= nextEvent) {
             arrangeEvent(r, bar0)
-            nextEvent = p + 4 + r.nextInt(5)
+            val ei = 4 + r.nextInt(5)
+            nextEvent = if (v11 && curInit) p + Math.round(ei / clampF(cur[Req10.EV] * (1f + 0.15f * nzE), 0.3f, 2f)) else p + ei
         }
 
         // まれなネタ（小さな音の一発もの）
@@ -1479,7 +1668,7 @@ class Plan10(val seed: Long, mask: Long) {
         val nq = r.nextInt(100)
         if (netaKind < 0 && p >= netaNext) {
             netaNext = p + 3 + nx
-            if (nq < 60) {
+            if (nq < netaPct()) {
                 netaKind = weighted(r, applyBias(r, floatArrayOf(1f, 0.8f, 0.6f, 0.8f, 0.7f), "N"))
                 lastUsed["N$netaKind"] = p
                 netaBar = bar0 + r.nextInt(8)
@@ -1508,11 +1697,19 @@ class Plan10(val seed: Long, mask: Long) {
 
     private fun supp(b: Int, keep: Boolean): Float = if (keep) 1f else ramp(b, spFrom, spTo)
 
-    fun kickMul(b: Int): Float = lowMul(b) * supp(b, spKind <= 1)
+    private fun bpmLo11(): Float = clampF(cur[Req10.BL] + bpmOff, 116f, 128.5f)
+
+    private fun bpmHi11(): Float = clampF(cur[Req10.BH] + bpmOff, bpmLo11() + 0.5f, 129f)
+
+    fun kickMul(b: Int): Float {
+        val m = lowMul(b) * supp(b, spKind <= 1)
+        if (!v11 || !curInit) return m
+        return m * (0.5f + 0.5f * clampF(cur[Req10.KK], 0f, 1f)) * laneAdj[0] * ramp(b, kdFrom, kdTo)
+    }
 
     fun kickOn(b: Int): Boolean = kickMul(b) > 0f
 
-    fun bassMul(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2)
+    fun bassMul(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2) * (if (v11) laneAdj[1] else 1f)
 
     fun bassOn(b: Int): Boolean = b >= bassFrom && bassMul(b) > 0f
 
@@ -1527,7 +1724,12 @@ class Plan10(val seed: Long, mask: Long) {
         }
         if (g < 0.2f) g = 0.2f
         if (g > 1f) g = 1f
-        return (if (l.id == stripKeep) g else g * stripMul(b)) * supp(b, l.id == spKeep)
+        var m = (if (l.id == stripKeep) g else g * stripMul(b)) * supp(b, l.id == spKeep)
+        if (v11 && curInit) {
+            m *= laneAdj[3]
+            if (isHighPerc(l.kind)) m *= clampF(cur[Req10.HT], 0.15f, 1.3f)
+        }
+        return m
     }
 
     fun stabActive(b: Int): Boolean = stabOn && b >= stabFrom && stripMul(b) * supp(b, false) > 0f
@@ -1539,7 +1741,7 @@ class Plan10(val seed: Long, mask: Long) {
     fun stabGain(b: Int): Float {
         val g = (b - stabFrom + 1) / 4f
         val gg = if (g > 1f) 1f else if (g < 0.25f) 0.25f else g
-        return gg * stripMul(b) * supp(b, false)
+        return gg * stripMul(b) * supp(b, false) * (if (v11) laneAdj[2] else 1f)
     }
 
     fun stabHit(b: Int, s: Int): Boolean {
@@ -1755,7 +1957,7 @@ fun nowPlaying10(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = 10,
+        ver = if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
@@ -1775,14 +1977,16 @@ fun nowPlaying10(
         dens = p.density(bar),
         bpmBand = p.bpmBand(),
         bar = bar,
-        beatPhase = (stepPos / 4f) - (stepPos / 4f).toInt()
+        beatPhase = (stepPos / 4f) - (stepPos / 4f).toInt(),
+        reqMode = p.reqMode,
+        reqEff = p.effMode
     )
 }
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long): NowPlaying {
-        val p = Plan10(seed, mask)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }

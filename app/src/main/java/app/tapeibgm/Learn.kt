@@ -17,6 +17,7 @@ object Names10 {
             'P' -> Fl10.kindJa.getOrNull(n) ?: "?"
             'N' -> "ネタ「" + (Fl10.netaJa.getOrNull(n) ?: "?") + "」"
             'U' -> "パルス"
+            'R' -> "リクエスト「" + (Req10.names.getOrNull(n) ?: "?") + "」"
             'F' -> "味「" + (Fl10.shortJa.getOrNull(n) ?: "?") + "」"
             'T' -> when (n) {
                 0 -> "ゆっくりのテンポ"
@@ -42,7 +43,7 @@ class RateSnap(val keys: List<String>, val flavW: FloatArray, val bpmBand: Int, 
  * 点は聞いた時間でゆっくり薄れる（半減期は聞いた時間で約 18 時間＝数日ぶん）。倍率は 0.35〜2.5 倍に収め、0 にはしない。
  */
 object Learn {
-    class Rec(val id: Int, val kind: String, val target: String, val label: String, val sign: Int, val lm: Float, val d: HashMap<String, Float>)
+    class Rec(val id: Int, val kind: String, val target: String, val label: String, val sign: Int, val lm: Float, val d: HashMap<String, Float>, val mode: Int = 0)
 
     class Mark(val target: String, val rid: Int)
 
@@ -54,6 +55,9 @@ object Learn {
     private var loaded = false
     private var saveAcc = 0f
     private var backup: List<Rec>? = null
+
+    /** v11：いま使っているリクエスト（1〜5。0=なし）。評価に添え、同じリクエストの評価を強く効かせる */
+    @Volatile var curMode = 0
 
     /** 画面が見るための変化の印と、直前の評価（「元に戻す」を出す） */
     val rev = MutableStateFlow(0)
@@ -78,7 +82,7 @@ object Learn {
                     val k = it.next()
                     d[k] = dj.optDouble(k, 0.0).toFloat()
                 }
-                recs.add(Rec(r.getInt("i"), r.optString("k"), r.optString("t"), r.optString("l"), r.optInt("s"), r.optDouble("m", 0.0).toFloat(), d))
+                recs.add(Rec(r.getInt("i"), r.optString("k"), r.optString("t"), r.optString("l"), r.optInt("s"), r.optDouble("m", 0.0).toFloat(), d, r.optInt("q", 0)))
             }
         } catch (e: Exception) {
             // 読めなければ空から始める
@@ -96,6 +100,7 @@ object Learn {
             o.put("l", r.label)
             o.put("s", r.sign)
             o.put("m", r.lm.toDouble())
+            if (r.mode != 0) o.put("q", r.mode)
             val d = JSONObject()
             for ((k, v) in r.d) d.put(k, v.toDouble())
             o.put("d", d)
@@ -122,7 +127,7 @@ object Learn {
         }
     }
 
-    private fun weight(r: Rec): Float = 0.5f.pow((listenMin - r.lm) / HALF)
+    private fun weight(r: Rec): Float = 0.5f.pow((listenMin - r.lm) / HALF) * (if (curMode == 0 || r.mode == 0 || r.mode == curMode) 1f else 0.55f)
 
     @Synchronized
     private fun scores(): HashMap<String, Float> {
@@ -162,7 +167,8 @@ object Learn {
     private fun add(kind: String, target: String, label: String, sign: Int, d: HashMap<String, Float>): Int {
         ensure()
         val id = nextId++
-        recs.add(Rec(id, kind, target, label, sign, listenMin, d))
+        if (curMode > 0) d["R$curMode"] = (d["R$curMode"] ?: 0f) + sign * 0.3f
+        recs.add(Rec(id, kind, target, label, sign, listenMin, d, curMode))
         while (recs.size > 300) recs.removeAt(0)
         save()
         rev.value = rev.value + 1

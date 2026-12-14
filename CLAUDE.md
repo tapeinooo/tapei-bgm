@@ -107,3 +107,15 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - 画面：LaneList / LaneRow / DjCharacter（Ui.kt）。レンダラーの `lv`（層ごとの音の強さ。ブロックごとに減り、鳴ったときに上がる）を約 30fps で読む（確保なし）。スペクトルは廃止（Engine は計算しない）。
 - AI：AiDj.kt。HttpURLConnection＋org.json、IO コルーチン。キーは Prefs（端末の中だけ）。返事は parse で範囲に収め、知らないものは捨てる。失敗は黙ってふだんの生成のまま。
 - ネット：更新の確認と Gemini のみ。
+
+
+## v11（いまの標準）：DJ へのリクエスト
+
+- `SongPlan.CURRENT_VER = 11`。Stream10Renderer・Plan10 に `v11` の印（Engine.makeSource が ver>=11 で true）。**v10 以前の再生は変えない**：v11 の変更はすべて `if (v11)` の中（v10 では mf=1f など元の値になる）。新しい乱数は別の `Random`（`v11Update` の rq、step の rq11）で引く。
+- Request.kt の `Req10`：モード 0=おまかせ 1=集中 2=ノリ 3=チル 4=ディープ 5=おやすみ。目標の形は 16 個の float（テンポ帯・密度 DN・出来事 EV・変化 MU・高い打楽器 HT・ネタ NT・キック KK・味 8 つ）。Plan10.v11Update が 1 フレーズごとに 45% ずつ目標へ近づく。反映先：BPM の帯（step）・densTarget・味の重み（pickFlavour と味の目標）・大きな出来事の頻度と種類・小さな変化と入れ替えの確率・ハットなどの音量（lineGain）・ネタ（netaPct）・キック（kickMul＝やわらかさ＋kdFrom/kdTo の抜け）。約 25% の寄り道（applyBias）は帯の中で残る。
+- おまかせ（reqMode=0）は `pickAuto` が 19〜57 フレーズ（約 5〜15 分）ごとに集中・ノリ・チル・ディープから選ぶ（好みの倍率 `R<番号>`＋ 25% 寄り道、直前と同じものは避ける）。おやすみはおまかせでは選ばない。タイマー終了 10 分前に Engine が自動の `q`（auto）を入れる。AI がオンなら `requestMode` を受けて選ぶ（おまかせのときだけ。おやすみは残り 15% 未満のときだけ AiDj.parse が通す）。
+- 再現：`q`（リクエスト）・`z`（つまみ 0=静か 1=動き 2=テンポ↑ 3=テンポ↓。テンポは bpmOff と次のフレーズの bpmKick）・`s`（おやすみの残り fr。Plan が毎フレーズ sleepLeft から作ってログに入れる）・`d` の `la`（層の強さ）と `rm` はすべて Dir10 としてログに入り、お気に入りに保存される。**これらの扱いと v11Update の乱数の順を変えるとお気に入りが変わる。変えるなら ver=12。**
+- AI（AiDj.kt）：状態に `request`（selected / active / タイマー残り）と `userRequest`、返事に `levelAdjust`（kick/bass/stab/perc を 0.4〜1.4 に収める。12%/フレーズで 1 に戻る）・`requestMode`・`reply`。`AiDj.say`（ホームの「DJにひとこと」、AI オン＋キーありのときだけ表示）。
+- 好み（Learn.kt）：Rec に `mode`（評価時のリクエスト）。`Learn.curMode`（Engine が NowPlaying.reqEff から更新）と同じものは 1 倍、違うものは 0.55 倍。評価には `R<mode>` の点も入り、おまかせの選びに効く。
+- 画面：RequestUi.kt の `RequestBar`（Ui.kt の操作ボタンの上、ver>=11 のとき）。1 行のチップ（横スクロール可）＋ 🎛 でつまみとひとこと欄を開く（ダイアログなし）。Prefs.request に選びを保存。
+

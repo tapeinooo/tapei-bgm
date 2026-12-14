@@ -557,8 +557,8 @@ private class BarRec10(var t: Int, val bar: Int, val barSamples: Double, val bpm
  */
 private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f)
 
-class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "") : Source {
-    private val plan = Plan10(startSeed, mask)
+class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false) : Source {
+    private val plan = Plan10(startSeed, mask, v11)
     private val pending = ArrayList<Ev10>(512)
     private val tmp = ArrayList<Ev10>(256)
     private var head = 0
@@ -607,9 +607,13 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
             plan.loadLog(favLog)
         } else {
             plan.queue(Learn.snapshotDir())
+            if (v11) plan.queue(reqDir(Prefs.request))
         }
         plan.advanceTo(startSeg)
-        if (favLog.isNotEmpty()) plan.queue(Learn.snapshotDir())
+        if (favLog.isNotEmpty()) {
+            plan.queue(Learn.snapshotDir())
+            if (v11 && plan.reqMode != Prefs.request) plan.queue(reqDir(Prefs.request))
+        }
         reverb.tune(0.0f, 0.6f)
         delay.fb = 0.28f
         delay.damp = 0.4f
@@ -623,6 +627,39 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
 
     fun queue(d: Dir10) {
         plan.queue(d)
+    }
+
+    private fun reqDir(m: Int): Dir10 {
+        val d = Dir10(0, "q")
+        d.req = m
+        return d
+    }
+
+    /** v11：リクエストを選ぶ（次のフレーズの区切りからなめらかに近づく） */
+    fun setRequest(m: Int) {
+        if (v11) plan.queue(reqDir(m))
+    }
+
+    /** v11：つまみ。0=もっと静かに 1=もっと動きを 2=テンポ↑ 3=テンポ↓ */
+    fun nudgeReq(n: Int) {
+        if (!v11) return
+        val d = Dir10(0, "z")
+        d.nz = n
+        plan.queue(d)
+    }
+
+    /** v11：おまかせで、おやすみタイマーの終わりが近いとき */
+    fun autoSleep() {
+        if (!v11) return
+        val d = Dir10(0, "q")
+        d.auto = true
+        d.req = 5
+        plan.queue(d)
+    }
+
+    /** v11：おやすみタイマーの残り（1→0。タイマーがなければ -1） */
+    fun setSleepLeft(f: Float) {
+        plan.sleepLeft = f
     }
 
     fun removeRating(rid: Int) {
