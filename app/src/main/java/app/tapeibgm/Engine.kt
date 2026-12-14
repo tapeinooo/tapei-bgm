@@ -61,103 +61,15 @@ data class NowPlaying(
     val seqNames: List<String> = emptyList(),
     val seqSteps: IntArray = IntArray(0),
     val seqActive: IntArray = IntArray(0),
-    val step: Int = -1
+    val step: Int = -1,
+    /** v10：画面に出す層（高い音が上）・味の重み・密度（0〜2）・テンポの帯・小節番号・拍の中の位置（0〜1） */
+    val lanes: List<LaneUi> = emptyList(),
+    val flavW: FloatArray = FloatArray(0),
+    val dens: Int = -1,
+    val bpmBand: Int = 0,
+    val bar: Int = 0,
+    val beatPhase: Float = 0f
 )
-
-/** 簡単なスペクトル表示用（512 点 FFT を 24 本の帯にまとめる） */
-private class SpectrumAnalyzer {
-    private val n = 512
-    private val ring = FloatArray(n)
-    private var w = 0
-    private val re = FloatArray(n)
-    private val im = FloatArray(n)
-    private val win = FloatArray(n)
-    private val cosT = FloatArray(n / 2)
-    private val sinT = FloatArray(n / 2)
-    private val rev = IntArray(n)
-    private val loBin = IntArray(24)
-    private val hiBin = IntArray(24)
-    val bands = FloatArray(24)
-
-    init {
-        for (i in 0 until n) win[i] = (0.5 - 0.5 * cos(2.0 * PI * i / n)).toFloat()
-        for (i in 0 until n / 2) {
-            cosT[i] = cos(2.0 * PI * i / n).toFloat()
-            sinT[i] = -sin(2.0 * PI * i / n).toFloat()
-        }
-        var bits = 0
-        while ((1 shl bits) < n) bits++
-        for (i in 0 until n) {
-            var x = i
-            var r = 0
-            for (b in 0 until bits) {
-                r = (r shl 1) or (x and 1)
-                x = x shr 1
-            }
-            rev[i] = r
-        }
-        val binHz = 44100.0 / n
-        for (k in 0 until 24) {
-            val f0 = 60.0 * Math.pow(10000.0 / 60.0, k / 24.0)
-            val f1 = 60.0 * Math.pow(10000.0 / 60.0, (k + 1) / 24.0)
-            var lo = (f0 / binHz).toInt()
-            var hi = (f1 / binHz).toInt()
-            if (lo < 1) lo = 1
-            if (hi <= lo) hi = lo + 1
-            if (hi > n / 2) hi = n / 2
-            loBin[k] = lo
-            hiBin[k] = hi
-        }
-    }
-
-    fun push(x: Float) {
-        ring[w] = x
-        w = (w + 1) and (n - 1)
-    }
-
-    fun update() {
-        for (i in 0 until n) {
-            re[rev[i]] = ring[(w + i) and (n - 1)] * win[i]
-            im[rev[i]] = 0f
-        }
-        var size = 2
-        while (size <= n) {
-            val half = size / 2
-            val step = n / size
-            var start = 0
-            while (start < n) {
-                var k = 0
-                for (j in start until start + half) {
-                    val wr = cosT[k]
-                    val wi = sinT[k]
-                    val tr = re[j + half] * wr - im[j + half] * wi
-                    val ti = re[j + half] * wi + im[j + half] * wr
-                    re[j + half] = re[j] - tr
-                    im[j + half] = im[j] - ti
-                    re[j] += tr
-                    im[j] += ti
-                    k += step
-                }
-                start += size
-            }
-            size *= 2
-        }
-        for (k in 0 until 24) {
-            var m = 0f
-            for (b in loBin[k] until hiBin[k]) {
-                val a = re[b] * re[b] + im[b] * im[b]
-                if (a > m) m = a
-            }
-            val amp = kotlin.math.sqrt(m) / (n / 4f)
-            val db = 20f * log10(amp + 1e-5f)
-            var v = (db + 62f) / 52f
-            if (v < 0f) v = 0f
-            if (v > 1f) v = 1f
-            val old = bands[k] * 0.82f
-            bands[k] = if (v > old) v else old
-        }
-    }
-}
 
 /** 曲を作って鳴らす本体。画面とサービスから使う（1 つだけ） */
 object Engine {
@@ -191,6 +103,10 @@ object Engine {
     private var firstMask = -1L
 
     private const val SR = 44100
+    private val NO_BANDS = FloatArray(24)
+
+    /** いま画面に出している v10 の流れ（評価・指示の宛先） */
+    @Volatile private var live: Stream10Renderer? = null
     private const val B = 1024
 
     fun attach(ctx: Context) {
@@ -230,7 +146,8 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 9) Stream9Renderer(seed, seg, mask)
+        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg))
+        else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
         else if (ver >= 6) Stream6Renderer(seed, seg, mask)
@@ -265,6 +182,65 @@ object Engine {
         skipReq = true
         if (!wantPlay) play() else signal()
     }
+
+    // ---- v10：評価（好みの学習）----
+    private fun pushBias(c: Stream10Renderer, rid: Int, swap: ArrayList<String>?) {
+        val d = Learn.snapshotDir()
+        d.rid = rid
+        d.sw = swap
+        c.queue(d)
+    }
+
+    private fun onSkipped(c: Stream10Renderer) {
+        val rid = Learn.skip(Learn.snapOf(_state.value))
+        pushBias(c, rid, null)
+        AiDj.request(_state.value, c)
+    }
+
+    /** 音への 👍(+1)・👎(-1)。同じ向きをもう一度で取り消し、反対向きで切り替え */
+    fun rateLane(lane: LaneUi, sign: Int) {
+        val c = live
+        val (removed, added) = Learn.toggleLane(lane.key, Names10.ja(lane.key), sign)
+        if (c == null) return
+        if (removed != 0) c.removeRating(removed)
+        if (added != 0) {
+            pushBias(c, added, if (sign < 0) arrayListOf(lane.key) else null)
+            c.duck(lane.slot, if (sign < 0) 0.65f else 1f)
+            AiDj.request(_state.value, c)
+        } else {
+            pushBias(c, 0, null)
+            c.duck(lane.slot, 1f)
+        }
+    }
+
+    /** いまの全体への 👍(+1)・👎(-1) */
+    fun rateAll(sign: Int) {
+        val c = live
+        val (removed, added) = Learn.toggleAll(sign, Learn.snapOf(_state.value))
+        if (c == null) return
+        if (removed != 0) c.removeRating(removed)
+        pushBias(c, added, null)
+        if (added != 0) AiDj.request(_state.value, c)
+    }
+
+    /** 「元に戻す」・最近の評価の ✕：評価を取り消し、お気に入りのログからも外す */
+    fun undoRating(rid: Int) {
+        val c = live
+        if (!Learn.undo(rid)) return
+        if (c != null) {
+            c.removeRating(rid)
+            pushBias(c, 0, null)
+            c.duck(0, 1f)
+        }
+    }
+
+    /** お気に入りに残す指示のログ（v10 だけ） */
+    fun currentLog(): String = live?.logJson() ?: ""
+
+    fun aiIntent(): String = live?.aiIntent() ?: ""
+
+    /** 画面が約 30fps で読む、層ごとの音の強さ */
+    fun laneLevels(): FloatArray? = live?.lv
 
     fun playSeed(seed: Long, ver: Int, seg: Int = 0, mask: Long = -1L) {
         pendingSeed = seed
@@ -402,7 +378,6 @@ object Engine {
             val bL = FloatArray(B)
             val bR = FloatArray(B)
             val pcm = ShortArray(B * 2)
-            val spec = SpectrumAnalyzer()
             var cur: Source? = null
             var nxt: Source? = null
             var fadePos = 0
@@ -447,6 +422,11 @@ object Engine {
                     }
                     skipReq = false
                     cur = c
+                } else if (skipReq && !hasPending && nxt == null && c is Stream10Renderer) {
+                    // v10：⏭ は「いま変える」。弱いマイナスとして好みにも記録し、AI にも知らせる
+                    c.nudge()
+                    skipReq = false
+                    onSkipped(c)
                 } else if (skipReq && !hasPending && nxt == null && c is Stream9Renderer) {
                     // v9：⏭ は「いま変える」（v8 より大きく）
                     c.nudge()
@@ -520,7 +500,6 @@ object Engine {
                     val gg = gain * duckGain * volCur * 0.9f
                     val l = softClip(aL[i] * gg)
                     val r = softClip(aR[i] * gg)
-                    spec.push((l + r) * 0.5f)
                     var vl = (l * 32767f).toInt()
                     var vr = (r * 32767f).toInt()
                     if (vl > 32767) vl = 32767
@@ -534,10 +513,15 @@ object Engine {
 
                 blockCount++
                 if (blockCount % 2 == 0) {
-                    spec.update()
                     val show = if (nxt != null && fadePos > fadeTotal / 2) nxt else cur
                     if (show != null) {
-                        _state.value = show.snapshot(wantPlay, spec.bands.copyOf())
+                        _state.value = show.snapshot(wantPlay, NO_BANDS)
+                        val l10 = show as? Stream10Renderer
+                        live = l10
+                        if (l10 != null && wantPlay) {
+                            Learn.tick(2f * B / SR / 60f)
+                            AiDj.tick(_state.value, l10)
+                        }
                     }
                 }
             }

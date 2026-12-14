@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,12 +59,25 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
     var vol by remember { mutableFloatStateOf(Prefs.volume) }
     var removed by remember { mutableStateOf<Pair<Int, Prefs.Fav>?>(null) }
     val sleepEnd by Engine.sleepEnd.collectAsState()
+    val rev by Learn.rev.collectAsState()
+    val aiStatus by AiDj.status.collectAsState()
+    var aiOn by remember { mutableStateOf(Prefs.aiOn) }
+    var aiKey by remember { mutableStateOf(Prefs.aiKey) }
+    var aiModel by remember { mutableStateOf(Prefs.aiModel) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var resetDone by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
 
     LaunchedEffect(sleepEnd) {
         while (sleepEnd > 0L) {
             now = SystemClock.elapsedRealtime()
             delay(1000)
+        }
+    }
+    LaunchedEffect(resetDone) {
+        if (resetDone) {
+            delay(6000)
+            resetDone = false
         }
     }
     LaunchedEffect(removed) {
@@ -169,6 +185,108 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
                     inactiveTrackColor = Pal.Border
                 )
             )
+        }
+
+        Panel {
+            SectionTitle("AIのDJ")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("AIにまかせる（ためしに使う）", color = Pal.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = aiOn,
+                    onCheckedChange = {
+                        aiOn = it
+                        Prefs.aiOn = it
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Pal.Mint, checkedThumbColor = Pal.Bg)
+                )
+            }
+            OutlinedTextField(
+                value = aiKey,
+                onValueChange = {
+                    aiKey = it
+                    Prefs.aiKey = it
+                },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                label = { Text("Gemini のキー", fontSize = 12.sp) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Pal.Text,
+                    unfocusedTextColor = Pal.Text,
+                    focusedBorderColor = Pal.Mint,
+                    unfocusedBorderColor = Pal.Border,
+                    cursorColor = Pal.Mint,
+                    focusedLabelColor = Pal.Mint,
+                    unfocusedLabelColor = Pal.Muted
+                )
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")) {
+                    Chip(m.removePrefix("gemini-"), aiModel == m) {
+                        aiModel = m
+                        Prefs.aiModel = m
+                    }
+                }
+            }
+            if (aiStatus.isNotEmpty()) Text(aiStatus, color = Pal.Muted, fontSize = 11.sp)
+            Text("キーはこの端末の中だけに保存します。通信するのは、このAIと、更新の確認だけです。つながらないときは、ふだんの生成のまま流れます", color = Pal.Muted, fontSize = 11.sp)
+        }
+
+        Panel {
+            SectionTitle("好み")
+            val sm = if (rev >= 0) Learn.summary() else Pair<List<String>, List<String>>(emptyList(), emptyList())
+            if (sm.first.isEmpty() && sm.second.isEmpty()) {
+                Text("👍 👎 を押すと、少しずつ好みを覚えます（ときどき別の音も試します）", color = Pal.Muted, fontSize = 12.sp)
+            }
+            if (sm.first.isNotEmpty()) Text("好き：" + sm.first.joinToString("・"), color = Pal.Mint, fontSize = 12.sp)
+            if (sm.second.isNotEmpty()) Text("苦手：" + sm.second.joinToString("・"), color = Pal.Purple, fontSize = 12.sp)
+            if (confirmReset) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("好みをぜんぶ忘れますか？", color = Pal.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).border(1.dp, Pal.Border, CircleShape).clickable { confirmReset = false },
+                        contentAlignment = Alignment.Center
+                    ) { Text("✕", color = Pal.Muted, fontSize = 16.sp) }
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).border(1.dp, Pal.Mint, CircleShape).clickable {
+                            Learn.reset()
+                            confirmReset = false
+                            resetDone = true
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Text("✓", color = Pal.Mint, fontSize = 16.sp) }
+                }
+            } else if (resetDone) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("リセットしました", color = Pal.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        "元に戻す ↩",
+                        color = Pal.Amber,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                            Learn.undoReset()
+                            resetDone = false
+                        }.padding(6.dp)
+                    )
+                }
+            } else {
+                Chip("好みをリセット", false) { confirmReset = true }
+            }
+            val recent = if (rev >= 0) Learn.recent() else emptyList()
+            if (recent.isNotEmpty()) {
+                Text("最近の評価（✕ で取り消し）", color = Pal.Muted, fontSize = 11.sp)
+                for (rc in recent) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val txt = if (rc.kind == "lane") Names10.ja(rc.target) + (if (rc.sign > 0) " 👍" else " 👎") else rc.label
+                        Text(txt, color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).clickable { Engine.undoRating(rc.id) },
+                            contentAlignment = Alignment.Center
+                        ) { Text("✕", color = Pal.Muted, fontSize = 15.sp) }
+                    }
+                }
+            }
         }
 
         Panel {

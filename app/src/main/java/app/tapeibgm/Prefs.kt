@@ -19,7 +19,7 @@ object Prefs {
      */
     data class Fav(
         val seed: Long, val title: String, val genre: String, val date: String, val ver: Int = 1,
-        val seg: Int = 0, val mask: Long = -1L
+        val seg: Int = 0, val mask: Long = -1L, val log: String = ""
     )
 
     fun init(ctx: Context) {
@@ -27,6 +27,25 @@ object Prefs {
     }
 
     private fun p(): SharedPreferences = sp ?: throw IllegalStateException("Prefs.init が呼ばれていません")
+
+    fun rawGet(key: String): String? = p().getString(key, null)
+
+    fun rawPut(key: String, v: String) {
+        p().edit().putString(key, v).apply()
+    }
+
+    // ---- AI のDJ（端末の中だけに保存。キーはアプリの外へは出さない） ----
+    var aiOn: Boolean
+        get() = p().getBoolean("ai_on", false)
+        set(v) = p().edit().putBoolean("ai_on", v).apply()
+
+    var aiKey: String
+        get() = p().getString("ai_key", "") ?: ""
+        set(v) = p().edit().putString("ai_key", v.trim()).apply()
+
+    var aiModel: String
+        get() = p().getString("ai_model", "gemini-2.5-flash-lite") ?: "gemini-2.5-flash-lite"
+        set(v) = p().edit().putString("ai_model", v).apply()
 
     // ---- お気に入り ----
     fun favorites(): List<Fav> {
@@ -39,7 +58,7 @@ object Prefs {
                 out.add(
                     Fav(
                         o.getLong("seed"), o.optString("title"), o.optString("genre"), o.optString("date"), o.optInt("ver", 1),
-                        o.optInt("seg", 0), o.optLong("mask", -1L)
+                        o.optInt("seg", 0), o.optLong("mask", -1L), o.optString("log", "")
                     )
                 )
             }
@@ -60,19 +79,24 @@ object Prefs {
             o.put("ver", f.ver)
             o.put("seg", f.seg)
             o.put("mask", f.mask)
+            if (f.log.isNotEmpty()) o.put("log", f.log)
             arr.put(o)
         }
         p().edit().putString("favs", arr.toString()).apply()
     }
 
+    /** v10 のお気に入りの、指示のログ（なければ空） */
+    fun favLog(seed: Long, ver: Int, seg: Int): String =
+        favorites().firstOrNull { it.seed == seed && it.ver == ver && it.seg == seg }?.log ?: ""
+
     fun isFavorite(seed: Long, ver: Int, seg: Int = 0): Boolean =
         favorites().any { it.seed == seed && it.ver == ver && it.seg == seg }
 
-    fun addFavorite(seed: Long, ver: Int, title: String, genre: String, seg: Int = 0, mask: Long = -1L) {
+    fun addFavorite(seed: Long, ver: Int, title: String, genre: String, seg: Int = 0, mask: Long = -1L, log: String = "") {
         val list = favorites().toMutableList()
         if (list.any { it.seed == seed && it.ver == ver && it.seg == seg }) return
         val date = SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN).format(Date())
-        list.add(0, Fav(seed, title, genre, date, ver, seg, mask))
+        list.add(0, Fav(seed, title, genre, date, ver, seg, mask, log))
         saveFavs(list)
     }
 

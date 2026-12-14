@@ -594,8 +594,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
-        /** いま新しく流す版。9 は v8 を大きく変化させたミニマルテクノの流れ（Stream9.kt / Stream9Renderer.kt。たくさんの層の設計・味・大きな出来事）。8 はミニマルテクノ専門の、区切りのない 1 本の流れ（層ごとにゆっくり入れ替わる。Stream8.kt / Stream8Renderer.kt）。7 は DJ のセットのように、シンプルなループ（トラック）をカメロットで相性のよいキーへ、ブレンドなどでつなぐ（Stream7.kt / Stream7Renderer.kt）。6 は場面（シーン）の流れ：ジャンルごとに音の質感を変え、コントラストのあるジャンルへ 7 種類のつなぎで移る（Scene6.kt / Stream6.kt / Styles6.kt）。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
-        const val CURRENT_VER = 9
+        /** いま新しく流す版。10 は v9 に好みの学習・AI のDJ・ネタ・すかすかの場面を足した流れ（Stream10.kt / Stream10Renderer.kt / Learn.kt / AiDj.kt）。9 は v8 を大きく変化させたミニマルテクノの流れ（Stream9.kt / Stream9Renderer.kt。たくさんの層の設計・味・大きな出来事）。8 はミニマルテクノ専門の、区切りのない 1 本の流れ（層ごとにゆっくり入れ替わる。Stream8.kt / Stream8Renderer.kt）。7 は DJ のセットのように、シンプルなループ（トラック）をカメロットで相性のよいキーへ、ブレンドなどでつなぐ（Stream7.kt / Stream7Renderer.kt）。6 は場面（シーン）の流れ：ジャンルごとに音の質感を変え、コントラストのあるジャンルへ 7 種類のつなぎで移る（Scene6.kt / Stream6.kt / Styles6.kt）。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
+        const val CURRENT_VER = 10
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {
