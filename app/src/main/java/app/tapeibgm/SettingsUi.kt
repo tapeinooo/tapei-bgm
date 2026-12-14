@@ -47,7 +47,7 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Unit) {
     var favs by remember { mutableStateOf(Prefs.favorites()) }
     var enabled by remember { mutableStateOf(Prefs.enabledGenres()) }
     var length by remember { mutableIntStateOf(Prefs.songLength) }
@@ -103,11 +103,11 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
                     }
                 }
             }
-            Text("オフにしたジャンルは、次の曲から流れません", color = Pal.Muted, fontSize = 11.sp)
+            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（明るい系のジャンルは、暗めの流れには使いません）", color = Pal.Muted, fontSize = 11.sp)
         }
 
         Panel {
-            SectionTitle("曲の長さ")
+            SectionTitle("曲の長さ（昔の曲だけ）")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val labels = listOf("短め", "ふつう", "長め")
                 for (i in labels.indices) {
@@ -118,7 +118,7 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("曲の切り替えでクロスフェード", color = Pal.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text("昔の曲が終わるときにクロスフェード", color = Pal.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Switch(
                     checked = xfade,
                     onCheckedChange = {
@@ -173,11 +173,11 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
         Panel {
             SectionTitle("お気に入り")
             if (favs.isEmpty()) {
-                Text("★ を押すと、いま流れている曲を残せます", color = Pal.Muted, fontSize = 12.sp)
+                Text("★ を押すと、いま流れている状態を残せます", color = Pal.Muted, fontSize = 12.sp)
             }
             for (f in favs) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircleBtn(38.dp, Pal.Mint.copy(alpha = 0.15f), Pal.Mint, onClick = { onPlaySeed(f.seed, f.ver) }) {
+                    CircleBtn(38.dp, Pal.Mint.copy(alpha = 0.15f), Pal.Mint, onClick = { onPlaySeed(f.seed, f.ver, f.seg, f.mask) }) {
                         TransportIcon(0, Pal.Mint, 16.dp)
                     }
                     Column(Modifier.weight(1f)) {
@@ -189,8 +189,8 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
                             .size(34.dp)
                             .clip(CircleShape)
                             .clickable {
-                                val idx = favs.indexOfFirst { it.seed == f.seed && it.ver == f.ver }
-                                Prefs.removeFavorite(f.seed, f.ver)
+                                val idx = favs.indexOfFirst { it.seed == f.seed && it.ver == f.ver && it.seg == f.seg }
+                                Prefs.removeFavorite(f.seed, f.ver, f.seg)
                                 favs = Prefs.favorites()
                                 removed = Pair(if (idx < 0) 0 else idx, f)
                             },

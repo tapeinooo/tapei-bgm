@@ -16,7 +16,10 @@ class Prog(
     val uses: String,
     val waltz: Boolean = false,
     val generated: Boolean = false
-)
+) {
+    /** 明るさの印（Mood.DARK＝v3 で使える暗め・切ない系。Mood.BRIGHT＝v3 では使わない） */
+    val mood: Int get() = Mood.of(this)
+}
 
 object Progressions {
     /** v1（最初の版）の進行一覧。お気に入りを守るため、中身も順番も変えないこと */

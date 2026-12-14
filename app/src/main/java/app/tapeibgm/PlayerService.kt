@@ -36,6 +36,8 @@ class PlayerService : Service() {
         const val ACTION_PLAY_SEED = "app.tapeibgm.PLAY_SEED"
         const val EXTRA_SEED = "seed"
         const val EXTRA_VER = "ver"
+        const val EXTRA_SEG = "seg"
+        const val EXTRA_MASK = "mask"
         private const val CHANNEL = "play"
         private const val NOTIF_ID = 1
     }
@@ -100,7 +102,12 @@ class PlayerService : Service() {
             }
             ACTION_PLAY_SEED -> {
                 ensureForeground()
-                Engine.playSeed(intent?.getLongExtra(EXTRA_SEED, 0L) ?: 0L, intent?.getIntExtra(EXTRA_VER, 1) ?: 1)
+                Engine.playSeed(
+                    intent?.getLongExtra(EXTRA_SEED, 0L) ?: 0L,
+                    intent?.getIntExtra(EXTRA_VER, 1) ?: 1,
+                    intent?.getIntExtra(EXTRA_SEG, 0) ?: 0,
+                    intent?.getLongExtra(EXTRA_MASK, -1L) ?: -1L
+                )
             }
             ACTION_PAUSE -> Engine.pause()
             ACTION_TOGGLE -> {
@@ -145,14 +152,14 @@ class PlayerService : Service() {
 
     private fun onState(np: NowPlaying) {
         if (!commandSeen) return
-        val key = "${np.playing}|${np.title}|${np.genre}|${np.keyName}|${np.bpm}|${np.drumsOnly}"
+        val key = "${np.playing}|${np.title}|${np.genre}|${np.keyName}|${np.bpm}|${np.drumsOnly}|${np.progName}"
         if (key == lastKey) return
         lastKey = key
         val s = session
         if (s != null) {
             s.setMetadata(
                 MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, np.title)
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, titleLine(np))
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, subLine(np))
                     .build()
             )
@@ -186,8 +193,13 @@ class PlayerService : Service() {
         }
     }
 
+    /** 通知・メタデータの 1 行目。v3 は「ジャンル · キー · BPM」 */
+    private fun titleLine(np: NowPlaying): String =
+        if (np.stream) "${np.genre} · ${np.keyName} · ${np.bpm}BPM" else np.title
+
     /** 通知・メタデータの 2 行目。ドラムだけの間はそう書く */
     private fun subLine(np: NowPlaying): String {
+        if (np.stream) return if (np.drumsOnly) "ドラムだけ" else np.progName
         val base = "${np.genre} · ${np.keyName} · ${np.bpm}BPM"
         return if (np.drumsOnly && np.keyName != "ドラムだけ") "$base · ドラムだけ" else base
     }
@@ -216,7 +228,7 @@ class PlayerService : Service() {
         ).build()
         val next = Notification.Action.Builder(
             Icon.createWithResource(this, android.R.drawable.ic_media_next),
-            "次の曲",
+            "次の変化",
             action(ACTION_NEXT, 2)
         ).build()
         val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1)
@@ -225,7 +237,7 @@ class PlayerService : Service() {
         val sub = if (np.genre.isEmpty()) "" else subLine(np)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle(np.title)
+            .setContentTitle(titleLine(np))
             .setContentText(sub)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)

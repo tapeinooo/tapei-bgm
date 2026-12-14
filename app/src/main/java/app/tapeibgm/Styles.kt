@@ -115,7 +115,10 @@ class Style(
     val gatePat: Array<String> = emptyArray(),
     val slowMod: Float = 0f,
     val wobble: Float = 0f
-)
+) {
+    /** v3 用の明るさの印（Mood.DARK なら v3 の流れに使える） */
+    val mood: Int get() = Mood.ofStyle(id)
+}
 
 /** 1 小節ぶんのドラムパターン。vel[楽器][ステップ] 0 なら鳴らさない */
 class DrumPat(val vel: Array<FloatArray>)

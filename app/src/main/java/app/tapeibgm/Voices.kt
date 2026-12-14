@@ -31,7 +31,7 @@ class DrumVoice {
 }
 
 /** シンセで作ったドラム（音源ファイルなし） */
-class DrumKit(private val tm: Timbre, private val kickLen: Float = 1f, private val gated: Boolean = false) {
+class DrumKit(private val tm: Timbre, var kickLen: Float = 1f, var gated: Boolean = false) {
     private val vs = Array(NV) { DrumVoice() }
     private var ns = 0x1F3D5B79
 

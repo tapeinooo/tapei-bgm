@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.round
 
 /** 1 曲ぶんの演奏と音作り（シーケンサ＋シンセ＋エフェクト）。曲が終わっても余韻は出し続ける */
-class SongRenderer(val plan: SongPlan) {
+class SongRenderer(val plan: SongPlan) : Source {
     private val synth = Synth()
     private val drums = DrumKit(plan.tm, plan.style.kickLen, plan.ver >= 2 && plan.style.gatedSnare)
     private val gen = BarGenerator(plan)
@@ -69,8 +69,14 @@ class SongRenderer(val plan: SongPlan) {
         pending.add(i, e)
     }
 
+    override fun position(): Int = pos
+
+    override fun nearEnd(cf: Int): Boolean = pos >= plan.totalSamples - cf
+
+    override fun snapshot(playing: Boolean, bands: FloatArray): NowPlaying = Engine.buildState(plan, pos, playing, bands)
+
     /** n サンプルぶんを oL / oR の先頭に書き込む（上書き） */
-    fun render(oL: FloatArray, oR: FloatArray, n: Int) {
+    override fun render(oL: FloatArray, oR: FloatArray, n: Int) {
         mL.fill(0f, 0, n)
         mR.fill(0f, 0, n)
         bL.fill(0f, 0, n)

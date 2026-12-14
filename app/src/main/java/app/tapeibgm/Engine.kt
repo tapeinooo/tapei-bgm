@@ -26,6 +26,16 @@ data class NowPlaying(
     val title: String = "たぺいBGM",
     val seed: Long = 0L,
     val ver: Int = 1,
+    /** v3 の流れの何区間目か（お気に入りに保存する） */
+    val seg: Int = 0,
+    /** v3 の流れが使うジャンルの bit 集合（お気に入りに保存する） */
+    val mask: Long = -1L,
+    /** v3 の流れか */
+    val stream: Boolean = false,
+    /** v3：この区間があと何小節で変わるか */
+    val barsLeft: Int = 0,
+    /** v3：ジャンルが移り変わり中なら「→ 行き先」 */
+    val morph: String = "",
     val drumsOnly: Boolean = false,
     val genre: String = "",
     val keyName: String = "",
@@ -158,6 +168,8 @@ object Engine {
     @Volatile private var hasPending = false
     @Volatile private var pendingSeed = 0L
     @Volatile private var pendingVer = 1
+    @Volatile private var pendingSeg = 0
+    @Volatile private var pendingMask = -1L
     @Volatile private var volume = 0.8f
     @Volatile private var duckTarget = 1f
 
@@ -171,6 +183,7 @@ object Engine {
     private var resumeOnGain = false
     private var firstSeed = 0L
     private var firstVer = SongPlan.CURRENT_VER
+    private var firstMask = -1L
 
     private const val SR = 44100
     private const val B = 1024
@@ -182,25 +195,40 @@ object Engine {
         prepare()
     }
 
-    /** まだ鳴らしていなくても、最初の曲の情報を画面に出しておく */
+    /** まだ鳴らしていなくても、最初の状態を画面に出しておく */
     fun prepare() {
         if (firstSeed != 0L) return
-        firstSeed = randomSeed()
+        firstSeed = newStreamSeed()
         firstVer = SongPlan.CURRENT_VER
+        firstMask = Prefs.streamMask()
         try {
-            val plan = SongPlan(firstSeed, firstVer)
-            _state.value = buildState(plan, 0, false, FloatArray(24))
+            _state.value = StreamGen.preview(firstSeed, 0, firstMask)
         } catch (e: Exception) {
             // 表示用なので失敗しても何もしない
         }
     }
 
+    /** v3 の流れの出発点の seed */
+    fun newStreamSeed(): Long {
+        val rnd = Random(System.nanoTime() xor (System.currentTimeMillis() shl 17))
+        var s = rnd.nextLong()
+        if (s == 0L) s = 1L
+        return s
+    }
+
+    /** 古い版（v1・v2）の曲の seed（古い曲を作り直すときのために残してある） */
     fun randomSeed(): Long {
         val rnd = Random(System.nanoTime() xor (System.currentTimeMillis() shl 17))
         val idx = Prefs.enabledGenreIdx()
         val g = idx[rnd.nextInt(idx.size)]
         return SongPlan.makeSeed(rnd, g, Prefs.songLength)
     }
+
+    private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
+        if (ver >= 3) StreamRenderer(seed, seg, mask) else SongRenderer(SongPlan(seed, ver))
+
+    /** いまの設定で、新しい流れを最初から */
+    private fun newStream(): Source = StreamRenderer(newStreamSeed(), 0, Prefs.streamMask())
 
     // ---- 操作 ----
     fun play() {
@@ -229,9 +257,11 @@ object Engine {
         if (!wantPlay) play() else signal()
     }
 
-    fun playSeed(seed: Long, ver: Int) {
+    fun playSeed(seed: Long, ver: Int, seg: Int = 0, mask: Long = -1L) {
         pendingSeed = seed
         pendingVer = ver
+        pendingSeg = seg
+        pendingMask = mask
         hasPending = true
         if (!wantPlay) play() else signal()
     }
@@ -364,8 +394,8 @@ object Engine {
             val bR = FloatArray(B)
             val pcm = ShortArray(B * 2)
             val spec = SpectrumAnalyzer()
-            var cur: SongRenderer? = null
-            var nxt: SongRenderer? = null
+            var cur: Source? = null
+            var nxt: Source? = null
             var fadePos = 0
             var fadeTotal = SR
             var gain = 0f
@@ -396,21 +426,17 @@ object Engine {
                 }
                 var c = cur
                 if (c == null) {
-                    var ver = SongPlan.CURRENT_VER
-                    val seed = if (hasPending) {
+                    c = if (hasPending) {
                         hasPending = false
-                        ver = pendingVer
-                        pendingSeed
+                        makeSource(pendingSeed, pendingVer, pendingSeg, pendingMask)
                     } else if (firstSeed != 0L) {
                         val s = firstSeed
                         firstSeed = 0L
-                        ver = firstVer
-                        s
+                        makeSource(s, firstVer, 0, firstMask)
                     } else {
-                        randomSeed()
+                        newStream()
                     }
                     skipReq = false
-                    c = SongRenderer(SongPlan(seed, ver))
                     cur = c
                 } else if (hasPending || skipReq) {
                     if (nxt != null) {
@@ -418,22 +444,22 @@ object Engine {
                         cur = c
                         nxt = null
                     }
-                    var ver = SongPlan.CURRENT_VER
-                    val seed = if (hasPending) {
+                    if (hasPending) {
                         hasPending = false
-                        ver = pendingVer
-                        pendingSeed
+                        nxt = makeSource(pendingSeed, pendingVer, pendingSeg, pendingMask)
+                        fadeTotal = (1.2f * SR).toInt()
                     } else {
-                        randomSeed()
+                        // ⏭：すこし長めのなめらかな切り替えで、大きく違う状態へ
+                        nxt = newStream()
+                        fadeTotal = (2.5f * SR).toInt()
                     }
                     skipReq = false
-                    nxt = SongRenderer(SongPlan(seed, ver))
                     fadePos = 0
-                    fadeTotal = (1.2f * SR).toInt()
                 }
                 val cf = if (Prefs.crossfade) 5 * SR else (0.6f * SR).toInt()
-                if (nxt == null && c != null && c.pos >= c.plan.totalSamples - cf) {
-                    nxt = SongRenderer(SongPlan(randomSeed(), SongPlan.CURRENT_VER))
+                if (nxt == null && c != null && c.nearEnd(cf)) {
+                    // 古い曲が終わったら、v3 の流れにつなぐ
+                    nxt = newStream()
                     fadePos = 0
                     fadeTotal = cf
                 }
@@ -494,7 +520,7 @@ object Engine {
                     spec.update()
                     val show = if (nxt != null && fadePos > fadeTotal / 2) nxt else cur
                     if (show != null) {
-                        _state.value = buildState(show.plan, show.pos, wantPlay, spec.bands.copyOf())
+                        _state.value = show.snapshot(wantPlay, spec.bands.copyOf())
                     }
                 }
             }
@@ -513,7 +539,7 @@ object Engine {
         }
     }
 
-    private fun buildState(plan: SongPlan, pos: Int, playing: Boolean, bands: FloatArray): NowPlaying {
+    fun buildState(plan: SongPlan, pos: Int, playing: Boolean, bands: FloatArray): NowPlaying {
         val barF = pos / plan.barSamples
         var bar = barF.toInt()
         if (bar >= plan.totalBars) bar = plan.totalBars - 1

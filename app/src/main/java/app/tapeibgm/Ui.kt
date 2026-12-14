@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,108 +166,125 @@ fun TransportIcon(kind: Int, color: Color, dp: Dp) {
 fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val np by Engine.state.collectAsState()
-    var fav by remember(np.seed, np.ver) { mutableStateOf(Prefs.isFavorite(np.seed, np.ver)) }
+    var fav by remember(np.seed, np.ver, np.seg) { mutableStateOf(Prefs.isFavorite(np.seed, np.ver, np.seg)) }
+    // 1 画面に収める（スクロールしない）。高さが余ったぶんはスペクトルと鍵盤が使う
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         UpdateBanner()
 
-        // 見出し
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // ジャンル・キー・テンポ（流れの移り変わり先があれば添える）
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (np.genre.isNotEmpty()) Tag(np.genre, Pal.Purple)
-            Text(np.progName, color = Pal.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            if (np.progAlt.isNotEmpty()) Text(np.progAlt, color = Pal.Muted, fontSize = 12.sp)
+            if (np.keyName.isNotEmpty()) Tag(np.keyName, Pal.Purple)
+            if (np.bpm > 0) Tag("♩ ${np.bpm}", Pal.Purple)
+            if (!np.stream && np.sectionName.isNotEmpty()) Tag(np.sectionName, Pal.Mint)
+        }
+
+        // 進行の名前と並び
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                np.progName, color = Pal.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (np.progAlt.isNotEmpty()) {
+                Text(np.progAlt, color = Pal.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (np.progLine.isNotEmpty()) {
-            val shape = RoundedCornerShape(14.dp)
+            val shape = RoundedCornerShape(12.dp)
             Text(
                 np.progLine,
                 color = Pal.Text,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
                     .background(Pal.Card)
                     .border(1.dp, Pal.Border, shape)
-                    .padding(12.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             )
         }
-        if (np.progDesc.isNotEmpty()) Text(np.progDesc, color = Pal.Muted, fontSize = 13.sp)
 
-        // 操作ボタン
+        MainCard(np, Modifier.weight(1f))
+
+        // 変化のようす（v3）／曲の進み具合（昔の曲）
+        if (np.stream) {
+            val left = np.barsLeft + 1
+            val txt = if (np.morph.isNotEmpty()) "変化中  ${np.morph}  ·  あと $left 小節" else "変化中  ·  あと $left 小節で次の変化"
+            Text(txt, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(np.title, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LinearProgressIndicator(
+                    progress = { np.progress },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = Pal.Mint,
+                    trackColor = Pal.Border
+                )
+            }
+        }
+
+        // 操作ボタン（親指が届く下のほう）
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             CircleBtn(
-                64.dp, Pal.Mint, null,
+                60.dp, Pal.Mint, null,
                 onClick = {
                     if (np.playing) sendService(ctx, PlayerService.ACTION_PAUSE) else onPlay()
                 }
-            ) { TransportIcon(if (np.playing) 1 else 0, Pal.Bg, 28.dp) }
-            CircleBtn(52.dp, Pal.Card, Pal.Border, onClick = { sendService(ctx, PlayerService.ACTION_NEXT) }) {
-                TransportIcon(2, Pal.Text, 22.dp)
+            ) { TransportIcon(if (np.playing) 1 else 0, Pal.Bg, 26.dp) }
+            CircleBtn(50.dp, Pal.Card, Pal.Border, onClick = { sendService(ctx, PlayerService.ACTION_NEXT) }) {
+                TransportIcon(2, Pal.Text, 20.dp)
             }
-            CircleBtn(52.dp, Pal.Card, if (fav) Pal.Amber else Pal.Border, onClick = {
-                if (fav) Prefs.removeFavorite(np.seed, np.ver) else Prefs.addFavorite(np.seed, np.ver, np.title, np.genre)
+            CircleBtn(50.dp, Pal.Card, if (fav) Pal.Amber else Pal.Border, onClick = {
+                if (fav) {
+                    Prefs.removeFavorite(np.seed, np.ver, np.seg)
+                } else {
+                    val sub = if (np.stream) "${np.bpm}BPM · ${np.progName}" else np.genre
+                    Prefs.addFavorite(np.seed, np.ver, np.title, sub, np.seg, np.mask)
+                }
                 fav = !fav
             }) {
-                Text(if (fav) "★" else "☆", color = if (fav) Pal.Amber else Pal.Muted, fontSize = 26.sp)
+                Text(if (fav) "★" else "☆", color = if (fav) Pal.Amber else Pal.Muted, fontSize = 24.sp)
             }
             Spacer(Modifier.weight(1f))
-            CircleBtn(46.dp, Pal.Card, Pal.Border, onClick = onSettings) {
+            CircleBtn(44.dp, Pal.Card, Pal.Border, onClick = onSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = "設定", tint = Pal.Muted)
-            }
-        }
-
-        MainCard(np)
-
-        // 曲の情報
-        Panel {
-            Text(np.title, color = Pal.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tag(np.keyName, Pal.Purple)
-                Tag("♩ ${np.bpm}  ${np.timeSig}", Pal.Purple)
-                Tag(np.sectionName, Pal.Mint)
-            }
-            LinearProgressIndicator(
-                progress = { np.progress },
-                modifier = Modifier.fillMaxWidth().height(4.dp),
-                color = Pal.Mint,
-                trackColor = Pal.Border
-            )
-        }
-
-        if (np.songs.isNotEmpty()) {
-            Panel {
-                Text("使われている名曲", color = Pal.Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                for (s in np.songs) Text("・$s", color = Pal.Text, fontSize = 13.sp)
-            }
-        }
-        if (np.uses.isNotBlank()) {
-            Panel {
-                Text("どんな曲に使える？", color = Pal.Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(np.uses, color = Pal.Text, fontSize = 13.sp)
             }
         }
         Text(
             "版 ${BuildConfig.VERSION_NAME}",
             color = Pal.Muted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
 
 @Composable
-fun MainCard(np: NowPlaying) {
-    Panel {
-        // コードのカード
-        val rows = np.chords.withIndex().toList().chunked(4)
-        for (row in rows) {
+fun MainCard(np: NowPlaying, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Pal.Card)
+            .border(1.dp, Pal.Border, shape)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // コードのカード（多いときは、いまのコードを含む 8 個だけ）
+        val all = np.chords.withIndex().toList()
+        val pageStart = if (all.size <= 8) 0 else (maxOf(np.chordIndex, 0) / 8) * 8
+        val shown = all.drop(pageStart).take(8)
+        for (row in shown.chunked(4)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (iv in row) {
                     ChordCard(iv.value, iv.index == np.chordIndex, np.chordFrac, Modifier.weight(1f).alpha(if (np.drumsOnly) 0.28f else 1f))
@@ -274,36 +293,33 @@ fun MainCard(np: NowPlaying) {
             }
         }
 
-        // いまのコードの説明
+        // いまのコード（コンパクトに 2 行）
         val cur = np.chords.getOrNull(np.chordIndex)
         if (np.drumsOnly) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("ドラムだけ", color = Pal.Amber, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("ドラムだけ", color = Pal.Amber, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Tag("DRUMS ONLY", Pal.Amber)
-                Text("コードもベースもお休み中。ビートだけを楽しむ時間です", color = Pal.Muted, fontSize = 13.sp)
             }
+            Text("コードもベースもお休み中", color = Pal.Muted, fontSize = 12.sp, maxLines = 1)
         } else if (cur != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(cur.symbol, color = Pal.Mint, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Text(cur.degree, color = Pal.Purple, fontSize = 16.sp, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                Tag(cur.func, Pal.Purple)
-                Text(cur.nuance, color = Pal.Muted, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (np.bassPc >= 0) {
-                        Tag("BASS  " + Theory.noteName(np.bassPc, np.flats), Pal.Amber)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("TONES", color = Pal.Muted, fontSize = 11.sp)
-                    for (pc in np.tonesPc) Tag(Theory.noteName(pc, np.flats), Pal.Mint)
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(cur.symbol, color = Pal.Mint, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(cur.degree, color = Pal.Purple, fontSize = 14.sp, maxLines = 1)
+                Text(
+                    cur.func, color = Pal.Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (np.bassPc >= 0) Tag("BASS " + Theory.noteName(np.bassPc, np.flats), Pal.Amber)
+                Text("TONES", color = Pal.Muted, fontSize = 10.sp)
+                for (pc in np.tonesPc) Tag(Theory.noteName(pc, np.flats), Pal.Mint)
             }
         }
 
-        Spectrum(np.spectrum, Modifier.fillMaxWidth().height(56.dp))
-        Piano(np, Modifier.fillMaxWidth().height(92.dp))
+        // 余った高さはスペクトルと鍵盤で分け合う
+        Spectrum(np.spectrum, Modifier.fillMaxWidth().weight(0.8f).heightIn(min = 24.dp))
+        Piano(np, Modifier.fillMaxWidth().weight(1.2f).heightIn(min = 40.dp))
     }
 }
 
@@ -315,19 +331,19 @@ fun ChordCard(c: ChordUi, current: Boolean, frac: Float, modifier: Modifier) {
             .clip(shape)
             .background(if (current) Pal.Mint.copy(alpha = 0.16f) else Pal.Card2)
             .border(1.dp, if (current) Pal.Mint else Pal.Border, shape)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             c.symbol,
             color = if (current) Pal.Mint else Pal.Text,
-            fontSize = if (c.symbol.length > 5) 13.sp else 16.sp,
+            fontSize = if (c.symbol.length > 5) 12.sp else 15.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )
         Text(c.degree, color = Pal.Muted, fontSize = 10.sp, maxLines = 1)
-        Spacer(Modifier.height(5.dp))
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Border)) {
+        Spacer(Modifier.height(3.dp))
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Pal.Border)) {
             if (current) {
                 Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Pal.Mint))
             }

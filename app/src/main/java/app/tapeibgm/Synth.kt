@@ -306,7 +306,7 @@ class Synth {
             }
             Patch.SUPERSAW -> {
                 v.type = 6
-                v.atk = 1f / (0.012f * Dsp.SR)
+                v.atk = 1f / ((t2?.sawAtk ?: 0.012f) * Dsp.SR)
                 v.dec = Dsp.coef(0.5f)
                 v.sus = 0.75f
                 v.rel = Dsp.coef(0.14f / 7f)

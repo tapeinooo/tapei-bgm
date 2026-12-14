@@ -215,4 +215,36 @@ object Generator {
             body
         }
     }
+
+    // ---------------------------------------------------------------
+    // v3：暗め・切ない系だけ。短調とモード、または切ない長調の 7th。強い V→I の明るい解決は使わない
+    // ---------------------------------------------------------------
+
+    /** v3 の生成進行。印（Mood）はつねに DARK */
+    fun generate3(rng: Random, minor: Boolean, styleId: String, eight: Boolean): Prog {
+        val bars: String
+        val kind: String
+        if (minor) {
+            bars = pick(
+                rng,
+                "Im9 IVm7 bVIM7 bIIIM7", "Im7 bVIM7 bIIIM7 bVII", "Im7 IVm7 bVIM7 V7sus4", "Im9 bVIM9 IVm9 bVII9",
+                "Im7 bIIM7 Im7 bVIM7", "IVm7 bVIIM7 bIIIM7 bVIM7", "Im11 IVm11 Im11 bVII9", "bVIM7 bVII Im7 Im7",
+                "Im9 Im9 IV9 IV9", "Im7 bVIIM7 IV7 Im7", "Im7 bVIM7^I bIIIM7^I IVm7^I", "Im7 IVm7 bVIIM7 bIIIM7"
+            )
+            kind = "短調・モード"
+        } else {
+            bars = pick(
+                rng,
+                "IVM7 IIIm7 VIm9 IIm7", "IM9 IIIm7 IVM9 IVm9", "IIm9 IIIm7 IVM9 IIIm7", "VIm9 IVM7 IIIm7 IIm7",
+                "IVM7 IIIm7 VIm7 IVm7,bVII7", "IM7 IIm7^I IVM7^I IM7", "VIm7 IIm7 IVM7 IIIm7"
+            )
+            kind = "切ない長調"
+        }
+        val n = bars.split(" ").size
+        val full = if (eight && n == 4) "$bars $bars" else bars
+        return Prog(
+            "gen3", "生成進行（$kind）", "Generated (dark): $kind", "暗めの色だけで、その場で作った進行", emptyList(),
+            listOf(styleId), minor, full, "", false, true
+        )
+    }
 }

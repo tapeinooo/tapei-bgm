@@ -14,10 +14,10 @@ data class ChordUi(
 )
 
 /** 音色のパラメータ（曲ごとにスタイルの範囲でランダムに決まる） */
-class Timbre(private val rng: Random, st: Style) {
+class Timbre(private val rng: Random, st: Style, dark: Float = 1f) {
     private fun r(a: Float, b: Float): Float = a + (b - a) * rng.nextFloat()
 
-    private val br = if (st.bright > 1.2f) 1.2f else st.bright
+    private val br = (if (st.bright > 1.2f) 1.2f else st.bright) * dark
 
     val epIndex = r(0.07f, 0.2f) * br
     val epDecay = r(0.9f, 2.4f)
@@ -80,9 +80,11 @@ class FxParams(rng: Random, st: Style, bpm: Int) {
 }
 
 /** v2 で追加した音色のパラメータ（メインの乱数とは別の乱数で作るので、v1 の曲には影響しない） */
-class Tm2(rng: Random, st: Style, bpm: Int) {
-    val spread: Float = 12f + 16f * rng.nextFloat()
-    val sawCut: Float = (2200f + 2200f * rng.nextFloat()) * (if (st.bright > 1.2f) 1.2f else st.bright)
+class Tm2(rng: Random, st: Style, bpm: Int, dark: Float = 1f) {
+    val spread: Float = (12f + 16f * rng.nextFloat()) * (if (dark < 1f) 0.7f else 1f)
+    /** スーパーソウのアタック（秒）。v3 の暗い版だけ、やわらかく */
+    val sawAtk: Float = if (dark < 1f) 0.07f else 0.012f
+    val sawCut: Float = (2200f + 2200f * rng.nextFloat()) * (if (st.bright > 1.2f) 1.2f else st.bright) * dark
     val wobRate: Float = bpm / 60f * floatArrayOf(0.5f, 1f, 2f)[rng.nextInt(3)]
     val wobCents: Float = (6f + 14f * rng.nextFloat()) * st.wobble
     val wobVol: Float = (0.15f + 0.25f * rng.nextFloat()) * st.wobble
@@ -585,8 +587,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
-        /** いま新しく作る曲の版 */
-        const val CURRENT_VER = 2
+        /** いま新しく流す版。3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
+        const val CURRENT_VER = 3
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {
