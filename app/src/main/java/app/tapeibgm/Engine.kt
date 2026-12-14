@@ -225,10 +225,11 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 5) 5 else if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
+        if (ver >= 6) Stream6Renderer(seed, seg, mask)
+        else if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 5) 5 else if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
 
     /** いまの設定で、新しい流れを最初から */
-    private fun newStream(): Source = StreamRenderer(newStreamSeed(), 0, Prefs.streamMask(), SongPlan.CURRENT_VER)
+    private fun newStream(): Source = makeSource(newStreamSeed(), SongPlan.CURRENT_VER, 0, Prefs.streamMask())
 
     // ---- 操作 ----
     fun play() {

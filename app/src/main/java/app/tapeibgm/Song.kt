@@ -594,8 +594,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
-        /** いま新しく流す版。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
-        const val CURRENT_VER = 5
+        /** いま新しく流す版。6 は場面（シーン）の流れ：ジャンルごとに音の質感を変え、コントラストのあるジャンルへ 7 種類のつなぎで移る（Scene6.kt / Stream6.kt / Styles6.kt）。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
+        const val CURRENT_VER = 6
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {

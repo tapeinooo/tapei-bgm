@@ -4,7 +4,7 @@ import kotlin.math.exp
 import kotlin.math.PI
 
 /** Freeverb 風のステレオリバーブ。入力は 1 サンプルずつ、結果は outL / outR */
-class Reverb(room: Float, private val damp: Float) {
+class Reverb(room: Float, private var damp: Float) {
     private val sizes = intArrayOf(1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617)
     private val apSizes = intArrayOf(556, 441, 341, 225)
     private val cbL = Array(8) { FloatArray(sizes[it]) }
@@ -17,9 +17,15 @@ class Reverb(room: Float, private val damp: Float) {
     private val abR = Array(4) { FloatArray(apSizes[it] + 23) }
     private val aiL = IntArray(4)
     private val aiR = IntArray(4)
-    private val fb = 0.7f + 0.28f * room
+    private var fb = 0.7f + 0.28f * room
     var outL = 0f
     var outR = 0f
+
+    /** v6：場面ごとに残響の長さと高域の減り方を変える */
+    fun tune(room: Float, d: Float) {
+        fb = 0.7f + 0.28f * room
+        damp = d
+    }
 
     fun process(inp: Float) {
         val x = inp * 0.015f

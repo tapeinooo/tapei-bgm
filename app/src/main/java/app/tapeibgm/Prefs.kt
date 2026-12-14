@@ -92,10 +92,17 @@ object Prefs {
     fun enabledGenres(): Set<String> {
         val s = p().getStringSet("genres", null)
         if (s == null) {
-            p().edit().putBoolean("genres_v2_added", true).apply()
-            return Styles.all.map { it.id }.toSet()
+            val all = HashSet(Styles.all.map { it.id })
+            for (g in Genres6.all) all.add(g.id)
+            p().edit().putBoolean("genres_v2_added", true).putBoolean("genres_v6_added", true).apply()
+            return all
         }
         val cur = HashSet(s)
+        // v6 で増えたジャンルは、以前に設定を保存していても最初はオンにする（一度だけ）
+        if (!p().getBoolean("genres_v6_added", false)) {
+            for (g in Genres6.all) cur.add(g.id)
+            p().edit().putStringSet("genres", cur).putBoolean("genres_v6_added", true).apply()
+        }
         // v2 で増えたジャンルは、以前に設定を保存していても最初はオンにする（一度だけ）
         if (!p().getBoolean("genres_v2_added", false)) {
             for (i in Styles.V1_COUNT until Styles.all.size) cur.add(Styles.all[i].id)
@@ -119,8 +126,8 @@ object Prefs {
         return out
     }
 
-    /** v3 の流れが使うジャンルの bit 集合（設定でオンのジャンルのうち、v3 に使えるもの） */
-    fun streamMask(): Long = StreamGen.maskOf(enabledGenreIdx())
+    /** 新しい流れ（v6）が使うジャンルの bit 集合（Genres6 の並び順の番号。設定でオンのジャンルのうち v6 のもの） */
+    fun streamMask(): Long = Genres6.maskOf(enabledGenres())
 
     /** 曲の長さ 0=短め 1=ふつう 2=長め */
     var songLength: Int
