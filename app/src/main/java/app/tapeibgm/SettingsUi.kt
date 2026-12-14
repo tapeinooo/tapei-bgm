@@ -87,6 +87,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
     var vol by remember { mutableFloatStateOf(Prefs.volume) }
+    var bassLv by remember { mutableIntStateOf(Prefs.bassLevel) }
     var mood by remember { mutableIntStateOf(Prefs.request) }
     var removed by remember { mutableStateOf<Pair<Int, Prefs.Fav>?>(null) }
     val sleepEnd by Engine.sleepEnd.collectAsState()
@@ -217,6 +218,18 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                             vol = it
                             Engine.setVolume(it)
                         })
+                    }
+
+                    PxPanel("低音の強さ", accent = Pal.Purple) {
+                        PxSlider(bassLv / 4f, {
+                            val k = Math.round(it * 4f).coerceIn(0, 4)
+                            if (k != bassLv) {
+                                bassLv = k
+                                Engine.setBassLevel(k)
+                            }
+                        }, Pal.Purple)
+                        Text(LowMaster.labels[bassLv], color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Hint("ふかい低音の量。スマホのスピーカーでも低音が感じやすいように、倍音も足します。すぐ変わります。")
                     }
 
                     PxPanel("むかしの曲", accent = Pal.Muted) {

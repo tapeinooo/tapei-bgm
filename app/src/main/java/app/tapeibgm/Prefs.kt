@@ -215,6 +215,11 @@ object Prefs {
         get() = p().getFloat("volume", 0.8f)
         set(v) = p().edit().putFloat("volume", v).apply()
 
+    /** 低音の強さ 0=控えめ … 4=強め（LowMaster）。そのとき聞こえ方がすぐ変わるだけで、曲の再現には関わらない */
+    var bassLevel: Int
+        get() = p().getInt("bassLevel", LowMaster.DEFAULT)
+        set(v) = p().edit().putInt("bassLevel", v.coerceIn(0, 4)).apply()
+
     var crossfade: Boolean
         get() = p().getBoolean("crossfade", true)
         set(v) = p().edit().putBoolean("crossfade", v).apply()

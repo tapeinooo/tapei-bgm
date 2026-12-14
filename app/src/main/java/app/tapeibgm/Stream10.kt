@@ -51,20 +51,35 @@ object Fl10 {
     val kickAff = cat(kickAff0, kickAffX)
 
     // f0, f1 に足す Hz, 減衰, ピッチの時定数, クリック, ドライブ
-    val kickF0 = floatArrayOf(160f, 110f, 90f, 200f, 75f, 130f, 85f, 120f, 105f, 170f, 70f)
-    val kickF1 = floatArrayOf(0f, 0f, 0f, 4f, 0f, 5f, 0f, 2f, 0f, 3f, 0f)
-    val kickDec = floatArrayOf(0.20f, 0.30f, 0.26f, 0.16f, 0.38f, 0.18f, 0.34f, 0.12f, 0.22f, 0.17f, 0.5f)
-    val kickTau = floatArrayOf(0.016f, 0.028f, 0.040f, 0.011f, 0.050f, 0.014f, 0.060f, 0.020f, 0.03f, 0.012f, 0.07f)
-    val kickClk = floatArrayOf(0f, 0f, 0f, 18f, 0f, 0f, 0f, 0f, 0f, 10f, 0f)
-    val kickDrv = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0.5f, 0.25f, 0.15f, 0f, 0.7f, 0.1f)
-    val kickJa = arrayOf("タイト", "ディープ", "まるい", "クリッキー", "サブ長め", "パンチ", "ブーム", "ドライ", "ソフト", "ハード", "サブドロップ")
-    val kickEn = arrayOf("TIGHT", "DEEP", "ROUND", "CLICKY", "LONG SUB", "PUNCH", "BOOM", "DRY", "SOFT", "HARD", "SUB DROP")
+    // 11 以降は v12 の重低音のキック（11=サブブーム 12=ランブル 13=ふかいまる 14=ダブのどすん 15=パンチ+サブ）
+    val kickF0 = floatArrayOf(160f, 110f, 90f, 200f, 75f, 130f, 85f, 120f, 105f, 170f, 70f, 120f, 105f, 85f, 72f, 150f)
+    val kickF1 = floatArrayOf(0f, 0f, 0f, 4f, 0f, 5f, 0f, 2f, 0f, 3f, 0f, 0f, 0f, 0f, 0f, 0f)
+    val kickDec = floatArrayOf(0.20f, 0.30f, 0.26f, 0.16f, 0.38f, 0.18f, 0.34f, 0.12f, 0.22f, 0.17f, 0.5f, 0.10f, 0.22f, 0.26f, 0.17f, 0.11f)
+    val kickTau = floatArrayOf(0.016f, 0.028f, 0.040f, 0.011f, 0.050f, 0.014f, 0.060f, 0.020f, 0.03f, 0.012f, 0.07f, 0.045f, 0.030f, 0.050f, 0.075f, 0.012f)
+    val kickClk = floatArrayOf(0f, 0f, 0f, 18f, 0f, 0f, 0f, 0f, 0f, 10f, 0f, 0f, 3f, 0f, 0f, 8f)
+    val kickDrv = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0.5f, 0.25f, 0.15f, 0f, 0.7f, 0.1f, 0.12f, 0.30f, 0.05f, 0.22f, 0.45f)
+    /** キックの声の種類（Ev10.ty）。0=ふつう 1=サブブーム 2=ランブル 3=まるい 4=どすん 5=パンチ+サブ。v11 までは 0 のまま */
+    val kTy = intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5)
+    val kickJa = arrayOf(
+        "タイト", "ディープ", "まるい", "クリッキー", "サブ長め", "パンチ", "ブーム", "ドライ", "ソフト", "ハード", "サブドロップ",
+        "サブブーム", "ランブル", "ふかいまる", "ダブのどすん", "パンチとサブ"
+    )
+    val kickEn = arrayOf(
+        "TIGHT", "DEEP", "ROUND", "CLICKY", "LONG SUB", "PUNCH", "BOOM", "DRY", "SOFT", "HARD", "SUB DROP",
+        "SUB BOOM", "RUMBLE", "DEEP ROUND", "DUB THUD", "PUNCH SUB"
+    )
     val kindJa = arrayOf("ハイハット", "オープンハット", "リム", "シェイカー", "タム", "クラップ", "メタル", "スナップ", "カウベル", "コンガ", "ハンドドラム", "ウッド", "チック", "ブラシ")
     val kindEn = arrayOf("HAT", "OPEN", "RIM", "SHAKE", "TOM", "CLAP", "METAL", "SNAP", "BELL", "CONGA", "HAND", "WOOD", "TICK", "BRUSH")
     val kindRank = intArrayOf(100, 96, 74, 92, 50, 80, 90, 76, 72, 58, 60, 70, 98, 86)
     val kindBand = intArrayOf(2, 2, 1, 2, 0, 1, 2, 1, 1, 1, 1, 1, 2, 2)
-    val bassJa = arrayOf("ローリング", "裏打ち", "シンコペ", "サブ", "アシッド", "FMプラック", "ロングノート", "跳ねるオクターブ", "ミニパルス", "ダーティ", "ダブ・サブ")
-    val bassEn = arrayOf("ROLLING", "OFFBEAT", "SYNCOPE", "SUB", "ACID", "FM PLUCK", "LONG", "OCTAVE", "MINI PULSE", "DIRTY", "DUB SUB")
+    val bassJa = arrayOf(
+        "ローリング", "裏打ち", "シンコペ", "サブ", "アシッド", "FMプラック", "ロングノート", "跳ねるオクターブ", "ミニパルス", "ダーティ", "ダブ・サブ",
+        "サブパルス", "やさしいリース", "ゆっくりサブ", "ドローン", "サブ・ロール"
+    )
+    val bassEn = arrayOf(
+        "ROLLING", "OFFBEAT", "SYNCOPE", "SUB", "ACID", "FM PLUCK", "LONG", "OCTAVE", "MINI PULSE", "DIRTY", "DUB SUB",
+        "SUB PULSE", "REESE", "SLOW SUB", "DRONE", "SUB ROLL"
+    )
     val stabJa = arrayOf("ダブコード", "m9", "sus4", "オルガン風", "フィルタープラック", "ガラスFM", "ドミナント7", "5度オルガン", "ベルFM")
     val stabEn = arrayOf("DUB CHORD", "M9", "SUS4", "ORGAN", "FILTER PLUCK", "GLASS FM", "DOM7", "FIFTHS", "BELL FM")
     val netaJa = arrayOf("声の切れ端", "金属の音", "逆回しふう", "ノイズ", "ダブのサイレン")
@@ -111,12 +126,40 @@ object Fl10 {
         floatArrayOf(0.10f, 0.05f, 0.05f), floatArrayOf(0.05f, 0.15f, 0.02f)
     )
     val bassAff = cat(bassAff0, bassAffX)
-    val bTop = floatArrayOf(900f, 800f, 750f, 400f, 1100f, 1000f, 450f, 900f, 700f, 1000f, 350f)
-    val bLo = floatArrayOf(130f, 120f, 120f, 100f, 150f, 120f, 100f, 120f, 110f, 130f, 90f)
-    val bAd = floatArrayOf(0.10f, 0.14f, 0.16f, 0.20f, 0.18f, 0.12f, 0.50f, 0.12f, 0.12f, 0.14f, 0.4f)
-    val bCd = floatArrayOf(0.08f, 0.12f, 0.12f, 0.10f, 0.20f, 0.10f, 0.20f, 0.12f, 0.1f, 0.1f, 0.18f)
-    val bLen = floatArrayOf(0.8f, 1.2f, 1.5f, 1.6f, 1.0f, 0.9f, 6f, 1.0f, 0.7f, 1.0f, 3.0f)
-    val bTy = intArrayOf(0, 0, 0, 1, 2, 3, 1, 0, 1, 0, 1)
+    // 11 以降は v12 の重低音のベース（11=サブパルス 12=リース 13=ゆっくりサブ 14=ドローン 15=サブ・ロール）。声は Bass10 の ty 4〜8
+    val bTop = floatArrayOf(900f, 800f, 750f, 400f, 1100f, 1000f, 450f, 900f, 700f, 1000f, 350f, 300f, 300f, 420f, 300f, 400f)
+    val bLo = floatArrayOf(130f, 120f, 120f, 100f, 150f, 120f, 100f, 120f, 110f, 130f, 90f, 70f, 110f, 90f, 120f, 80f)
+    val bAd = floatArrayOf(0.10f, 0.14f, 0.16f, 0.20f, 0.18f, 0.12f, 0.50f, 0.12f, 0.12f, 0.14f, 0.4f, 0.35f, 0.5f, 0.9f, 8.0f, 0.12f)
+    val bCd = floatArrayOf(0.08f, 0.12f, 0.12f, 0.10f, 0.20f, 0.10f, 0.20f, 0.12f, 0.1f, 0.1f, 0.18f, 0.15f, 0.4f, 0.7f, 1.2f, 0.12f)
+    val bLen = floatArrayOf(0.8f, 1.2f, 1.5f, 1.6f, 1.0f, 0.9f, 6f, 1.0f, 0.7f, 1.0f, 3.0f, 1.8f, 3.5f, 6f, 15f, 1.0f)
+    val bTy = intArrayOf(0, 0, 0, 1, 2, 3, 1, 0, 1, 0, 1, 4, 5, 6, 7, 8)
+
+    /** v12：サブ系のベース（1 オクターブ下の主音で鳴らす） */
+    fun isSubBass(d: Int): Boolean = d >= 11
+
+    // v12：味 × 設計の好み（11 列＝これまでの設計、続く 5 列＝重低音の新しい設計）。deep・dub・rolling に多め
+    val kickAffLow = arrayOf(
+        floatArrayOf(0.06f, 0.04f, 0.06f, 0.05f, 0.10f),
+        floatArrayOf(0.18f, 0.16f, 0.20f, 0.08f, 0.03f),
+        floatArrayOf(0.16f, 0.12f, 0.12f, 0.24f, 0.03f),
+        floatArrayOf(0.02f, 0.02f, 0.03f, 0.02f, 0.12f),
+        floatArrayOf(0.06f, 0.04f, 0.05f, 0.04f, 0.14f),
+        floatArrayOf(0.10f, 0.20f, 0.08f, 0.06f, 0.08f),
+        floatArrayOf(0.04f, 0.06f, 0.05f, 0.06f, 0.08f),
+        floatArrayOf(0.05f, 0.06f, 0.04f, 0.03f, 0.10f)
+    )
+    val kickAff12 = cat(kickAff, kickAffLow)
+    val bassAffLow = arrayOf(
+        floatArrayOf(0.05f, 0.04f, 0.03f, 0.02f, 0.08f),
+        floatArrayOf(0.10f, 0.10f, 0.18f, 0.18f, 0.06f),
+        floatArrayOf(0.08f, 0.08f, 0.25f, 0.15f, 0.04f),
+        floatArrayOf(0.06f, 0.03f, 0.02f, 0.01f, 0.06f),
+        floatArrayOf(0.10f, 0.05f, 0.03f, 0.02f, 0.06f),
+        floatArrayOf(0.06f, 0.10f, 0.06f, 0.08f, 0.30f),
+        floatArrayOf(0.06f, 0.04f, 0.03f, 0.03f, 0.10f),
+        floatArrayOf(0.05f, 0.06f, 0.03f, 0.02f, 0.06f)
+    )
+    val bassAff12 = cat(bassAff, bassAffLow)
 
     // スタブ 0=ダブコード 1=m9 2=sus4 3=オルガン風 4=フィルタープラック 5=ガラス FM
     val stabAff0 = arrayOf(
@@ -196,7 +239,12 @@ private object Pat10 {
         arrayOf("..r..o..r..o..r.", "..or..o.r.o..r..", ".r.o..r..o.r.o.."),
         arrayOf("..r...r...r...r.", "r.......r.......", "..r.r...r.r....."),
         arrayOf(".rr..rr..rr..rr.", "..rrr..r..rrr..r", ".r.rr.r..r.rr.r."),
-        arrayOf("..r.......r.....", "..r.........r...", "r.......r.......")
+        arrayOf("..r.......r.....", "..r.........r...", "r.......r......."),
+        arrayOf("..r...r...r...r.", "..s...r...s...r.", "..r...r...r..sr."),
+        arrayOf("r.......r.......", "..r.....r.......", "r.....s.r.....s."),
+        arrayOf("r.......r.......", "..r.......r.....", "r.......r.....s."),
+        arrayOf("r...............", "r...............", "..r............."),
+        arrayOf("rsrsrsrsrsrsrsrs", ".srsrsrs.srsrsrs", "..rsrsrs..rsrsrs")
     )
     val STAB = arrayOf(
         "..x.......x.....", "...x......x..x..", ".x.....x....x...", "x.....x.....x...",
@@ -374,7 +422,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -878,9 +926,26 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
     }
 
     // ---- キック ----
+    /** v12：重低音の設計に重みをかける（チル・ディープ・おやすみのときは多め。11 列目から後ろが新しい設計） */
+    private fun lowBoost12(ps: FloatArray): FloatArray {
+        val m = if (effMode == 3 || effMode == 4) 1.7f else if (effMode == 5) 1.4f else 1f
+        for (i in 11 until ps.size) ps[i] *= m
+        return ps
+    }
+
+    /** v12：キックの尾やサブベースの高さ。主音（41〜62Hz に収める。高いときは 5 度下）に合わせる */
+    fun subFreq(): Float {
+        var f = mf8(28 + (((tonic - 4) % 12) + 12) % 12)
+        if (f > 62f) f *= 0.6667f
+        return f
+    }
+
+    /** v12：キックの声の種類（v11 まではいつも 0） */
+    fun kickTy(): Int = if (v12) Fl10.kTy[kickDesign] else 0
+
     fun kickParams(): FloatArray {
         val d = kickDesign
-        val f1 = mf8(28 + (((tonic - 4) % 12) + 12) % 12) + Fl10.kickF1[d]
+        val f1 = (if (v12 && d >= 11) subFreq() else mf8(28 + (((tonic - 4) % 12) + 12) % 12)) + Fl10.kickF1[d]
         return floatArrayOf(
             Fl10.kickF0[d] + kPit * 4f, f1, Fl10.kickDec[d] * kDecM, Fl10.kickTau[d],
             Fl10.kickClk[d] * kClkM, clampF(Fl10.kickDrv[d] + kDrive, 0f, 0.8f)
@@ -889,10 +954,23 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
 
     fun bassMidi(): Int = 40 + (((tonic - 4) % 12) + 12) % 12
 
+    /** 実際に鳴らす根音（v12 のサブ系は 1 オクターブ下） */
+    fun bassRoot(): Int = if (v12 && Fl10.isSubBass(bassDesign)) bassMidi() - 12 else bassMidi()
+
+    /** v12：低い持続音（ドローン）の強さの目標（0〜0.8）。味の重みと雰囲気から決める。乱数は使わない */
+    fun droneLevel(): Float {
+        if (!v12) return 0f
+        val base = 0.55f * w[1] + 0.6f * w[2] + 0.25f * w[5]
+        val mood = if (effMode == 3 || effMode == 4) 0.25f else if (effMode == 5) 0.15f else 0f
+        val h = h10(phrase / 3, (seed and 0x7FFFFFFFL).toInt(), 12)
+        if (h >= 0.25f + base + mood) return 0f
+        return clampF(0.3f + base + mood, 0f, 0.8f)
+    }
+
     fun tomBase(): Int = 53 + (((tonic - 5) % 12) + 12) % 12
 
     private fun newKick(r: Random) {
-        val d = pickAvoid(r, applyBias(r, mixTab(Fl10.kickAff), "K"), kickHist)
+        val d = pickAvoid(r, applyBias(r, if (v12) lowBoost12(mixTab(Fl10.kickAff12)) else mixTab(Fl10.kickAff), "K"), kickHist)
         pushHist(kickHist, d)
         lastUsed["K$d"] = phrase
         kickDesign = d
@@ -913,7 +991,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
 
     // ---- ベース ----
     private fun newBass(r: Random, bar0: Int) {
-        val d = pickAvoid(r, applyBias(r, mixTab(Fl10.bassAff), "B"), bassHist)
+        val d = pickAvoid(r, applyBias(r, if (v12) lowBoost12(mixTab(Fl10.bassAff12)) else mixTab(Fl10.bassAff), "B"), bassHist)
         pushHist(bassHist, d)
         lastUsed["B$d"] = phrase
         bassDesign = d
@@ -1796,8 +1874,9 @@ object Gen10 {
         val bOn = p.bassOn(b)
         val sOn = p.stabActive(b)
         val kp = p.kickParams()
-        val bm = p.bassMidi()
+        val bm = p.bassRoot()
         val tb = p.tomBase()
+        val kty = p.kickTy()
         val row = p.kickRow(b)
         for (s in 0 until 16) {
             val pos = b + s / 16f
@@ -1805,7 +1884,7 @@ object Gen10 {
             val base = t0 + s * step + (if (odd) p.swing * step else 0.0)
             if (kMul > 0f && row[s] > 0) {
                 val kv = 0.9f * (if (row[s] >= 112) 1f else row[s] / 112f) * kMul * (if (row[s] >= 112) p.kAcc else 1f)
-                out.add(Ev10(base.toInt(), Ev10.KICK, 0, kv, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
+                out.add(Ev10(base.toInt(), Ev10.KICK, kty, kv, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
             }
             if (bOn && p.bassV[s] > 0) {
                 val tt = (base + 0.01 * step + (if (odd) p.bassSw * step else 0.0)).toInt()
@@ -1945,7 +2024,7 @@ fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
         )
     )
     val bd = p.bassDesign
-    out.add(LaneUi(1, 1, "B$bd", "ベース", Fl10.bassEn[bd], 0, noteStr10(p.bassMidi()), stepsOf(p.bassV, p.bassOn(bar)), p.bassOn(bar), 20))
+    out.add(LaneUi(1, 1, "B$bd", "ベース", Fl10.bassEn[bd], 0, noteStr10(p.bassRoot()), stepsOf(p.bassV, p.bassOn(bar)), p.bassOn(bar), 20))
     if (p.pulseOn(bar)) {
         out.add(LaneUi(2, 2, "U0", "パルス", "PULSE", 1, noteStr10(p.pulseNote), stepsOf(p.pulseV, true), true, 45))
     } else if (p.stabActive(bar)) {
@@ -1986,7 +2065,7 @@ fun nowPlaying10(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = if (p.v11) 11 else 10,
+        ver = if (p.v12) 12 else if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
@@ -2014,8 +2093,8 @@ fun nowPlaying10(
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false): NowPlaying {
-        val p = Plan10(seed, mask, v11)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11, v12)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }
@@ -2049,18 +2128,21 @@ object Preview10 {
         when (key[0]) {
             'K' -> {
                 if (n !in Fl10.kickF0.indices) return null
+                var sf = mf8(28 + pc)
+                if (n >= 11 && sf > 62f) sf *= 0.6667f
+                val kty = Fl10.kTy[n]
                 val kp = floatArrayOf(
-                    Fl10.kickF0[n], mf8(28 + pc) + Fl10.kickF1[n], Fl10.kickDec[n], Fl10.kickTau[n], Fl10.kickClk[n],
+                    Fl10.kickF0[n], sf + Fl10.kickF1[n], Fl10.kickDec[n], Fl10.kickTau[n], Fl10.kickClk[n],
                     if (Fl10.kickDrv[n] > 0.8f) 0.8f else Fl10.kickDrv[n]
                 )
                 for (b in 0 until 2) for (q in 0 until 4) {
-                    out.add(Ev10((bs * b + q * 4 * step).toInt(), Ev10.KICK, 0, 0.9f, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
+                    out.add(Ev10((bs * b + q * 4 * step).toInt(), Ev10.KICK, kty, 0.9f, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
                 }
             }
             'B' -> {
                 if (n !in Pat10.BASS.indices) return null
                 val pat = Pat10.BASS[n][0]
-                val bm = 40 + (((tonic - 4) % 12) + 12) % 12
+                val bm = 40 + (((tonic - 4) % 12) + 12) % 12 - (if (Fl10.isSubBass(n)) 12 else 0)
                 for (b in 0 until 2) for (s in 0 until 16) {
                     val c = if (s < pat.length) pat[s] else '.'
                     if (c == '.') continue

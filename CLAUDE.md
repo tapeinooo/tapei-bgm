@@ -110,7 +110,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - ネット：更新の確認と Gemini のみ。
 
 
-## v11（いまの標準）：DJ へのリクエスト
+## v11：DJ へのリクエスト
 
 - `SongPlan.CURRENT_VER = 11`。Stream10Renderer・Plan10 に `v11` の印（Engine.makeSource が ver>=11 で true）。**v10 以前の再生は変えない**：v11 の変更はすべて `if (v11)` の中（v10 では mf=1f など元の値になる）。新しい乱数は別の `Random`（`v11Update` の rq、step の rq11）で引く。
 - Request.kt の `Req10`：モード 0=おまかせ 1=集中 2=ノリ 3=チル 4=ディープ 5=おやすみ。目標の形は 16 個の float（テンポ帯・密度 DN・出来事 EV・変化 MU・高い打楽器 HT・ネタ NT・キック KK・味 8 つ）。Plan10.v11Update が 1 フレーズごとに 45% ずつ目標へ近づく。反映先：BPM の帯（step）・densTarget・味の重み（pickFlavour と味の目標）・大きな出来事の頻度と種類・小さな変化と入れ替えの確率・ハットなどの音量（lineGain）・ネタ（netaPct）・キック（kickMul＝やわらかさ＋kdFrom/kdTo の抜け）。約 25% の寄り道（applyBias）は帯の中で残る。
@@ -122,3 +122,12 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 
 
 - 無音よけ（v10・v11）：抜く仕組みが重なって全部の音が 0 になる小節では、キック（「ベースだけ」の最中はベース）を残す。音量だけの処理で乱数は使わないので、★の再現は変わらない。
+
+
+## v12（いまの標準）：重低音
+
+- `SongPlan.CURRENT_VER = 12`。Engine.makeSource が ver>=12 で `Stream10Renderer(..., v11, v12)`、Plan10 に `v12` の印。**v11 以前の再生は変えない**：新しい設計・音はすべて `if (v12)` の中。乱数の引く回数は同じ（設計の選びの表だけ v12 では広い表を使う。ドローンは乱数を使わず `h10` のハッシュで決める）。
+- キックの設計は 11〜15（SUB BOOM・RUMBLE・DEEP ROUND・DUB THUD・PUNCH SUB。`Fl10.kTy` が声の種類＝Ev10.ty。`kickAff12`）。尾のサインは主音（41〜62Hz、高ければ 5 度下 `Plan10.subFreq`）に合わせる。Kick10 は同じ位相の尾（`KSUBA`/`KSUBT`）を足す。RUMBLE は Rumble12（3 本のコム＋歪み＋ローパス、キックの強さでよける）。ベースは 11〜15（SUB PULSE・REESE・SLOW SUB・DRONE・SUB ROLL。`Fl10.bTy` が Bass10 の ty 4〜8、`bassAff12`、サブ系は 1 オクターブ下 `bassRoot`）。味の重みは deep・dub・rolling に多め、チル・ディープ・おやすみでは新しい設計に 1.4〜1.7 倍（`lowBoost12`）。
+- ミックス（v12 のみ）：キックの包絡でベースを速くよける（`ke`・`be`）。Drone12（`Plan10.droneLevel`）はキックとベースによける。配列は最初に作るだけで、音を作る途中では確保しない。
+- 全部の版に効く仕上げ：LowMaster.kt（ローシェルフ・120Hz 以下モノラル・低域の倍音・やわらかいリミッター）。Engine の audioLoop でクロスフェードのあとに通す。設定「低音の強さ」（0〜4、初期 3）は Prefs.bassLevel／Engine.setBassLevel で、すぐ効く。生成ではないので再現には関わらない。
+- 試し聴き（Preview10／PreviewPlayer）も新しい設計（ty・主音の 1 オクターブ下・ランブル）に対応。

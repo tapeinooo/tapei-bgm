@@ -117,6 +117,7 @@ object Engine {
     @Volatile private var pendingSeg = 0
     @Volatile private var pendingMask = -1L
     @Volatile private var volume = 0.8f
+    private val lowMaster = LowMaster()
     @Volatile private var duckTarget = 1f
 
     private var thread: Thread? = null
@@ -142,6 +143,7 @@ object Engine {
         appCtx = ctx.applicationContext
         am = ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         volume = Prefs.volume
+        lowMaster.level = Prefs.bassLevel
         prepare()
     }
 
@@ -175,7 +177,7 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11)
+        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12)
         else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
@@ -292,6 +294,13 @@ object Engine {
     fun setVolume(v: Float) {
         volume = if (v < 0f) 0f else if (v > 1f) 1f else v
         Prefs.volume = volume
+    }
+
+    /** 低音の強さ（0〜4）。すぐ聞こえ方が変わる */
+    fun setBassLevel(v: Int) {
+        val x = if (v < 0) 0 else if (v > 4) 4 else v
+        lowMaster.level = x
+        Prefs.bassLevel = x
     }
 
     fun setSleepMinutes(min: Int) {
@@ -575,6 +584,7 @@ object Engine {
                     pause()
                 }
 
+                lowMaster.process(aL, aR, B)
                 val pp = pv
                 if (pp != null) {
                     pp.render(pL, pR, B)

@@ -14,6 +14,10 @@ private class Nz10(private var s: Int) {
     }
 }
 
+/** v12：キックのサブ層。ty 1=サブブーム 2=ランブル 3=まるい 4=どすん 5=パンチ+サブ の、尾のサインの強さと時定数（秒） */
+private val KSUBA = floatArrayOf(0f, 0.55f, 0.30f, 0.35f, 0.40f, 0.60f)
+private val KSUBT = floatArrayOf(0.1f, 0.09f, 0.07f, 0.12f, 0.10f, 0.05f)
+
 private class Kick10 {
     private val nz = Nz10(0x1234567)
     var on = false
@@ -28,6 +32,9 @@ private class Kick10 {
     private var clk = 0f
     private var clkMul = 0.9f
     private var drv = 0f
+    private var subA = 0f
+    private var subMul = 0.99f
+    private var se = 0f
 
     fun hit(e: Ev10) {
         f0 = e.x1
@@ -41,26 +48,41 @@ private class Kick10 {
         ae = 1f
         vel = e.vel
         ph = 0f
+        if (e.ty in 1..5) {
+            subA = KSUBA[e.ty]
+            subMul = exp(-1.0 / (KSUBT[e.ty] * Dsp.SRD)).toFloat()
+            se = 1f
+        } else {
+            subA = 0f
+            se = 0f
+        }
         on = true
     }
 
-    fun render(o: FloatArray, a: Int, b: Int) {
+    /** ke があれば、キックの大きさ（なめらかな包絡）をそこへ足す（v12 のサイドチェイン用） */
+    fun render(o: FloatArray, a: Int, b: Int, ke: FloatArray? = null) {
         if (!on) return
         val inv = 1f / Dsp.SR
         for (i in a until b) {
             fe *= fMul
             ae *= aMul
+            var amp = ae
+            if (subA > 0f) {
+                se *= subMul
+                amp = ae + subA * se
+            }
             val f = f1 + (f0 - f1) * fe
             ph += f * inv
             if (ph >= 1f) ph -= 1f
-            var s = Dsp.sinT(ph) * ae
+            var s = Dsp.sinT(ph) * amp
             if (clk > 0.001f) {
                 s += nz.next() * clk
                 clk *= clkMul
             }
             if (drv > 0.01f) s = s * (1f + drv) / (1f + drv * abs(s))
             o[i] += s * vel * 0.62f
-            if (ae < 0.0008f) {
+            if (ke != null) ke[i] += amp * vel * 0.62f
+            if (amp < 0.0008f) {
                 on = false
                 break
             }
@@ -68,15 +90,22 @@ private class Kick10 {
     }
 }
 
-/** ベース。ty 0=のこぎり＋サイン 1=サブ（サイン） 2=やわらかいアシッド（共鳴ローパス） 3=FM プラック */
+/**
+ * ベース。ty 0=のこぎり＋サイン 1=サブ（サイン） 2=やわらかいアシッド（共鳴ローパス） 3=FM プラック
+ * v12：4=ピュアなサインのサブ 5=やさしいリース（小さくずらした 2 本ののこぎり＋サブ） 6=ゆっくり開閉するダブのサブ 7=主音を伸ばすドローン 8=やわらかい立ち上がりの転がるサブ
+ */
 private class Bass10 {
     var on = false
     private var ty = 0
     private var ph = 0f
+    private var ph2 = 0f
+    private var lfo = 0f
+    private var lfo2 = 0f
     private var inc = 0f
     private var env = 0f
     private var aMul = 0.999f
     private var relMul = 0.99f
+    private var attN = 90
     private var fenv = 0f
     private var fMul = 0.999f
     private var cTop = 800f
@@ -99,7 +128,20 @@ private class Bass10 {
         cLo = e.x5
         q = e.x6
         gate = if (e.n < 200) 200 else e.n
-        relMul = exp(-1.0 / (0.006 * Dsp.SRD)).toFloat()
+        relMul = when (ty) {
+            7 -> exp(-1.0 / (0.09 * Dsp.SRD)).toFloat()
+            4, 6 -> exp(-1.0 / (0.025 * Dsp.SRD)).toFloat()
+            5, 8 -> exp(-1.0 / (0.015 * Dsp.SRD)).toFloat()
+            else -> exp(-1.0 / (0.006 * Dsp.SRD)).toFloat()
+        }
+        attN = when (ty) {
+            4 -> 200
+            5 -> 150
+            6 -> 180
+            7 -> 6000
+            8 -> 260
+            else -> 90
+        }
         vel = e.vel
         env = 1f
         fenv = 1f
@@ -107,7 +149,8 @@ private class Bass10 {
         on = true
     }
 
-    fun render(o: FloatArray, a: Int, b: Int) {
+    /** be があれば、ベースの大きさ（包絡）をそこへ足す（v12 の ドローンよけ用） */
+    fun render(o: FloatArray, a: Int, b: Int, be: FloatArray? = null) {
         if (!on) return
         for (i in a until b) {
             ph += inc
@@ -138,6 +181,44 @@ private class Bass10 {
                     y = Dsp.sinT(ph + 0.16f * idx * Dsp.sinT(2f * ph))
                     lvl = 0.34f
                 }
+                4 -> {
+                    y = Dsp.sinT(ph)
+                    lvl = 0.46f
+                }
+                5 -> {
+                    ph2 += inc * 1.007f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    val osc = ((2f * ph - 1f) + (2f * ph2 - 1f)) * 0.28f + Dsp.sinT(ph) * 0.75f
+                    val k = g / (1f + g)
+                    lp1 += (osc - lp1) * k
+                    lp2 += (lp1 - lp2) * k
+                    y = lp2
+                    lvl = 0.42f
+                }
+                6 -> {
+                    val osc = Dsp.sinT(ph) + 0.4f * Dsp.sinT(2f * ph) + 0.16f * Dsp.sinT(3f * ph)
+                    val k = g / (1f + g)
+                    lp1 += (osc - lp1) * k
+                    lp2 += (lp1 - lp2) * k
+                    val z = lp2 * 1.4f
+                    y = z / (1f + 0.5f * abs(z))
+                    lvl = 0.40f
+                }
+                7 -> {
+                    lfo += 0.17f / Dsp.SR
+                    if (lfo >= 1f) lfo -= 1f
+                    lfo2 += 0.063f / Dsp.SR
+                    if (lfo2 >= 1f) lfo2 -= 1f
+                    ph += inc * 0.003f * Dsp.sinT(lfo)
+                    y = (Dsp.sinT(ph) + 0.1f * Dsp.sinT(2f * ph)) * (0.9f + 0.1f * Dsp.sinT(lfo2))
+                    lvl = 0.44f
+                }
+                8 -> {
+                    val osc = Dsp.sinT(ph) + 0.22f * Dsp.sinT(2f * ph)
+                    lp1 += (osc - lp1) * (g / (1f + g))
+                    y = lp1
+                    lvl = 0.42f
+                }
                 else -> {
                     val osc = (2f * ph - 1f) * 0.45f + Dsp.sinT(ph) * 0.9f
                     val k = g / (1f + g)
@@ -148,13 +229,131 @@ private class Bass10 {
             }
             env *= if (age < gate) aMul else relMul
             var att = 1f
-            if (age < 90) att = age / 90f
+            if (age < attN) att = age / attN.toFloat()
             age++
             o[i] += y * env * att * vel * lvl
+            if (be != null) be[i] += env * att * vel
             if (env < 0.0008f) {
                 on = false
                 break
             }
+        }
+    }
+}
+
+/**
+ * v12：ランブル。キックの低い部分を、低域だけ通す短い反響（3 本のコムフィルタ）に通し、やわらかく歪ませてから
+ * ローパスをかけた尾。キックが鳴っている間はよける（サイドチェイン）ので、キックの合間にふくらむ。ぜんぶ合成。
+ * 配列は最初に作るだけで、process では確保しない。
+ */
+private class Rumble12 {
+    private val ba = FloatArray(1789)
+    private val bb = FloatArray(2339)
+    private val bc = FloatArray(2999)
+    private var ia = 0
+    private var ib = 0
+    private var ic = 0
+    private var la = 0f
+    private var lb = 0f
+    private var lc = 0f
+    private var o1 = 0f
+    private var o2 = 0f
+    private var amt = 0f
+    private var idle = true
+    var target = 0f
+
+    /** 1 ブロックごとに呼ぶ。最後のランブル・キックから約 3 秒で消える */
+    fun tick(n: Int) {
+        if (target > 0f) {
+            target -= n / (3f * Dsp.SR)
+            if (target < 0f) target = 0f
+        }
+    }
+
+    /** k=キックの音 kc=キックの強さ（0〜1。大きいほど尾をよける） */
+    fun process(k: Float, kc: Float): Float {
+        amt += (target - amt) * 0.0003f
+        if (amt < 0.001f && target <= 0f) {
+            if (!idle) {
+                ba.fill(0f)
+                bb.fill(0f)
+                bc.fill(0f)
+                la = 0f
+                lb = 0f
+                lc = 0f
+                o1 = 0f
+                o2 = 0f
+                idle = true
+            }
+            return 0f
+        }
+        idle = false
+        val x = k * 0.25f
+        la += (ba[ia] - la) * 0.04f
+        ba[ia] = x + la * 0.82f
+        ia++
+        if (ia >= ba.size) ia = 0
+        lb += (bb[ib] - lb) * 0.04f
+        bb[ib] = x + lb * 0.82f
+        ib++
+        if (ib >= bb.size) ib = 0
+        lc += (bc[ic] - lc) * 0.04f
+        bc[ic] = x + lc * 0.82f
+        ic++
+        if (ic >= bc.size) ic = 0
+        var s = (la + lb + lc) * 3f
+        s = s / (1f + abs(s))
+        o1 += (s - o1) * 0.03f
+        o2 += (o1 - o2) * 0.03f
+        return o2 * amt * (1f - 0.92f * kc) * 0.22f
+    }
+}
+
+/**
+ * v12：低いドローン（とても低い音の雲）。主音の近くのサイン数本とごく低いノイズを、ゆっくり揺らす。
+ * target が 0 のときは何もしない。
+ */
+private class Drone12 {
+    private val nz = Nz10(0x5DEECE6)
+    var target = 0f
+    var freq = 50f
+    private var lvl = 0f
+    private var f = 50f
+    private var p1 = 0f
+    private var p2 = 0f
+    private var p3 = 0f
+    private var p4 = 0f
+    private var l1 = 0f
+    private var l2 = 0f
+    private var lp = 0f
+
+    fun render(o: FloatArray, n: Int) {
+        if (target <= 0.0005f && lvl <= 0.0005f) {
+            o.fill(0f, 0, n)
+            return
+        }
+        val inv = 1f / Dsp.SR
+        for (i in 0 until n) {
+            lvl += (target - lvl) * 0.00002f
+            f += (freq - f) * 0.00005f
+            l1 += 0.07f * inv
+            if (l1 >= 1f) l1 -= 1f
+            l2 += 0.043f * inv
+            if (l2 >= 1f) l2 -= 1f
+            p1 += f * inv
+            if (p1 >= 1f) p1 -= 1f
+            p2 += f * 1.0037f * inv
+            if (p2 >= 1f) p2 -= 1f
+            p3 += f * 2.003f * inv
+            if (p3 >= 1f) p3 -= 1f
+            p4 += f * 1.5f * inv
+            if (p4 >= 1f) p4 -= 1f
+            lp += (nz.next() - lp) * 0.012f
+            val a1 = 0.62f + 0.14f * Dsp.sinT(l1)
+            val a3 = 0.2f * (0.6f + 0.4f * Dsp.sinT(l2))
+            val a4 = 0.07f * (0.5f + 0.5f * Dsp.sinT(l2))
+            val sm = Dsp.sinT(p1) * a1 + Dsp.sinT(p2) * 0.4f + Dsp.sinT(p3) * a3 + Dsp.sinT(p4) * a4 + lp * 2.5f
+            o[i] = sm * lvl * 0.2f
         }
     }
 }
@@ -557,8 +756,10 @@ private class BarRec10(var t: Int, val bar: Int, val barSamples: Double, val bpm
  */
 private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f)
 
-class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false) : Source {
-    private val plan = Plan10(startSeed, mask, v11)
+class Stream10Renderer(
+    val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false
+) : Source {
+    private val plan = Plan10(startSeed, mask, v11, v12)
     private val pending = ArrayList<Ev10>(512)
     private val tmp = ArrayList<Ev10>(256)
     private var head = 0
@@ -584,6 +785,15 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
     private val hl = FloatArray(Dsp.MAXB)
     private val hr = FloatArray(Dsp.MAXB)
     private val st = FloatArray(Dsp.MAXB)
+
+    // v12：重低音（サイドチェイン用の包絡・ランブル・ドローン）。v11 までは使わない
+    private val ke = FloatArray(Dsp.MAXB)
+    private val be = FloatArray(Dsp.MAXB)
+    private val dr = FloatArray(Dsp.MAXB)
+    private val rumble = Rumble12()
+    private val drone = Drone12()
+    private var gBass = 1f
+    private var gDrone = 1f
 
     private val reverb = Reverb(0.0f, 0.6f)
     private val delay = Delay6()
@@ -749,8 +959,8 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
     }
 
     private fun renderVoices(a: Int, b: Int) {
-        kick.render(kb, a, b)
-        bass.render(bb, a, b)
+        kick.render(kb, a, b, if (v12) ke else null)
+        bass.render(bb, a, b, if (v12) be else null)
         for (p in percs) p.render(hl, hr, a, b)
         stab.render(hl, hr, st, a, b)
         neta.render(hl, hr, a, b)
@@ -771,6 +981,10 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
         hl.fill(0f, 0, n)
         hr.fill(0f, 0, n)
         st.fill(0f, 0, n)
+        if (v12) {
+            ke.fill(0f, 0, n)
+            be.fill(0f, 0, n)
+        }
         for (i in lv.indices) lv[i] *= 0.86f
         val end = pos + n
 
@@ -794,7 +1008,10 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
             val lvv = ee.vel * LSC[e.kind]
             if (lvv > lv[slot]) lv[slot] = if (lvv > 1f) 1f else lvv
             when (e.kind) {
-                Ev10.KICK -> kick.hit(ee)
+                Ev10.KICK -> {
+                    kick.hit(ee)
+                    if (v12 && ee.ty == 2) rumble.target = 1f
+                }
                 Ev10.BASS -> bass.hit(ee)
                 Ev10.STAB -> stab.hit(ee)
                 Ev10.NETA -> neta.hit(ee)
@@ -802,6 +1019,12 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
             }
         }
         if (cursor < n) renderVoices(cursor, n)
+        if (v12) {
+            drone.target = plan.droneLevel()
+            drone.freq = plan.subFreq()
+            drone.render(dr, n)
+            rumble.tick(n)
+        }
         if (head > 512) {
             pending.subList(0, head).clear()
             head = 0
@@ -819,7 +1042,20 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
         val vy = cVinyl
 
         for (i in 0 until n) {
-            val lo = kb[i] + bb[i]
+            var lo = kb[i] + bb[i]
+            if (v12) {
+                // キックにベースとドローンをよけさせる（立ち上がりは速く、戻りはゆっくり）。ベースが鳴るとドローンもよける
+                var kc = ke[i] * 4f - 0.6f
+                if (kc < 0f) kc = 0f
+                if (kc > 1f) kc = 1f
+                var bc = be[i] * 3f
+                if (bc > 1f) bc = 1f
+                val gbT = 1f - 0.55f * kc
+                gBass += (gbT - gBass) * (if (gbT < gBass) 0.02f else 0.002f)
+                val gdT = (1f - 0.8f * kc) * (1f - 0.85f * bc)
+                gDrone += (gdT - gDrone) * (if (gdT < gDrone) 0.02f else 0.0006f)
+                lo = kb[i] + bb[i] * gBass + dr[i] * gDrone + rumble.process(kb[i], kc)
+            }
             val l0 = hl[i]
             val r0 = hr[i]
             val dIn = st[i] * sS + bb[i] * sB
@@ -879,6 +1115,8 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
     private val hl = FloatArray(Dsp.MAXB)
     private val hr = FloatArray(Dsp.MAXB)
     private val st = FloatArray(Dsp.MAXB)
+    private val ke = FloatArray(Dsp.MAXB)
+    private val rumble = Rumble12()
     private var pos = 0
     private var head = 0
     private var pRound = 0
@@ -901,7 +1139,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
     }
 
     private fun voices(a: Int, b: Int) {
-        kick.render(kb, a, b)
+        kick.render(kb, a, b, ke)
         bass.render(bb, a, b)
         for (p in percs) p.render(hl, hr, a, b)
         stab.render(hl, hr, st, a, b)
@@ -914,6 +1152,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
         hl.fill(0f, 0, n)
         hr.fill(0f, 0, n)
         st.fill(0f, 0, n)
+        ke.fill(0f, 0, n)
         val end = pos + n
         var cursor = 0
         while (head < evs.size && evs[head].t < end) {
@@ -927,7 +1166,10 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
                 cursor = off
             }
             when (e.kind) {
-                Ev10.KICK -> kick.hit(e)
+                Ev10.KICK -> {
+                    kick.hit(e)
+                    if (e.ty == 2) rumble.target = 1f
+                }
                 Ev10.BASS -> bass.hit(e)
                 Ev10.STAB -> stab.hit(e)
                 Ev10.NETA -> neta.hit(e)
@@ -935,8 +1177,12 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
             }
         }
         if (cursor < n) voices(cursor, n)
+        rumble.tick(n)
         for (i in 0 until n) {
-            val lo = kb[i] + bb[i]
+            var kc = ke[i] * 4f - 0.6f
+            if (kc < 0f) kc = 0f
+            if (kc > 1f) kc = 1f
+            val lo = kb[i] + bb[i] + rumble.process(kb[i], kc)
             var l = lo + hl[i] * 0.9f + st[i] * 0.2f
             var r = lo + hr[i] * 0.9f + st[i] * 0.2f
             l = l / (1f + 0.25f * abs(l))
