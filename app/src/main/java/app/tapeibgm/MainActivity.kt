@@ -56,9 +56,12 @@ class MainActivity : ComponentActivity() {
 }
 
 /** サービスに操作を送る */
-fun sendService(ctx: Context, action: String, seed: Long = 0L) {
+fun sendService(ctx: Context, action: String, seed: Long = 0L, ver: Int = 1) {
     val i = Intent(ctx, PlayerService::class.java).setAction(action)
-    if (action == PlayerService.ACTION_PLAY_SEED) i.putExtra(PlayerService.EXTRA_SEED, seed)
+    if (action == PlayerService.ACTION_PLAY_SEED) {
+        i.putExtra(PlayerService.EXTRA_SEED, seed)
+        i.putExtra(PlayerService.EXTRA_VER, ver)
+    }
     if (action == PlayerService.ACTION_PAUSE) {
         ctx.startService(i)
     } else {
@@ -91,8 +94,8 @@ fun Root() {
         if (showSettings) {
             SettingsScreen(
                 onBack = { showSettings = false },
-                onPlaySeed = { seed ->
-                    sendService(ctx, PlayerService.ACTION_PLAY_SEED, seed)
+                onPlaySeed = { seed, ver ->
+                    sendService(ctx, PlayerService.ACTION_PLAY_SEED, seed, ver)
                     showSettings = false
                 }
             )

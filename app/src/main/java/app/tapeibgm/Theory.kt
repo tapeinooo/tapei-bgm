@@ -41,7 +41,16 @@ object Theory {
         "7#9" to intArrayOf(0, 4, 7, 10, 15),
         "7#11" to intArrayOf(0, 4, 7, 10, 18),
         "M7#11" to intArrayOf(0, 4, 7, 11, 18),
-        "7b13" to intArrayOf(0, 4, 7, 10, 20)
+        "7b13" to intArrayOf(0, 4, 7, 10, 20),
+        // v2 で追加（旧い曲に影響しない）
+        "sus2" to intArrayOf(0, 2, 7),
+        "69" to intArrayOf(0, 4, 7, 9, 14),
+        "9sus4" to intArrayOf(0, 5, 7, 10, 14),
+        "aug" to intArrayOf(0, 4, 8),
+        "m7add11" to intArrayOf(0, 3, 7, 10, 17),
+        "M7sus2" to intArrayOf(0, 2, 7, 11),
+        "7alt" to intArrayOf(0, 4, 10, 13, 20),
+        "5" to intArrayOf(0, 7, 12)
     )
 
     private val DEFAULT_Q = intArrayOf(0, 4, 7, 11)
@@ -74,11 +83,24 @@ object Theory {
         "m" -> "素朴な切なさ"
         "dim" -> "不安定な通り道"
         "sus4" -> "解決を待つ静けさ"
+        "sus2" -> "開けた、澄んだ宙づり"
+        "69" -> "おだやかで洗練された明るさ"
+        "9sus4" -> "ソウルフルに宙に浮く響き"
+        "aug" -> "ふくらんで先へ進みたくなる響き"
+        "m7add11" -> "ひんやり広がるモーダルな響き"
+        "M7sus2" -> "透きとおった静かな浮遊感"
+        "7alt" -> "ねじれた強い緊張（オルタード）"
+        "5" -> "力強い、芯だけの響き"
         else -> "やわらかい響き"
     }
 
-    class Chord(val root: Int, val qual: String) {
-        fun symbol(flats: Boolean): String = noteName(root, flats) + qual
+    /** bass が 0 以上なら、ルートとは別の音をベースに置く（ペダルポイント・分数コード） */
+    class Chord(val root: Int, val qual: String, val bass: Int = -1) {
+        fun symbol(flats: Boolean): String =
+            noteName(root, flats) + qual + (if (bass >= 0 && bass != root) "/" + noteName(bass, flats) else "")
+
+        /** ベースが弾く音（ピッチクラス） */
+        fun bassPc(): Int = if (bass >= 0) bass else root
 
         /** 構成音（ピッチクラス、重複なし） */
         fun pcs(): IntArray {
@@ -93,7 +115,10 @@ object Theory {
     }
 
     /** ローマ数字 1 個の読み取り結果。semis はキーのトニックからの半音、rootSemis はコードのルート */
-    class Roman(val label: String, val semis: Int, val qual: String, val secondary: Boolean, val rootSemis: Int)
+    class Roman(
+        val label: String, val semis: Int, val qual: String, val secondary: Boolean, val rootSemis: Int,
+        val bassSemis: Int = -1
+    )
 
     private val NUM = mapOf("I" to 0, "II" to 2, "III" to 4, "IV" to 5, "V" to 7, "VI" to 9, "VII" to 11)
 
@@ -111,6 +136,12 @@ object Theory {
     /** 例: "IVM7" "V7/ii" "bVII7" "#Idim7" */
     fun parseRoman(tok: String): Roman {
         var s = tok
+        var bassTok: String? = null
+        val ca = s.indexOf('^')
+        if (ca >= 0) {
+            bassTok = s.substring(ca + 1)
+            s = s.substring(0, ca)
+        }
         var tgt: String? = null
         val sl = s.indexOf('/')
         if (sl >= 0) {
@@ -129,7 +160,8 @@ object Theory {
         val qual = s.substring(i)
         val numeral = (NUM[numStr] ?: 0) + acc
         val root = if (tgt != null) parseNum(tgt) + numeral else numeral
-        return Roman(tok, ((numeral % 12) + 12) % 12, qual, tgt != null, ((root % 12) + 12) % 12)
+        val bassSemis = if (bassTok != null) ((parseNum(bassTok) % 12) + 12) % 12 else -1
+        return Roman(tok, ((numeral % 12) + 12) % 12, qual, tgt != null, ((root % 12) + 12) % 12, bassSemis)
     }
 
     /** ローマ数字（半音位置 → 表記） */
@@ -190,10 +222,10 @@ object Theory {
             val len = spb / cs.size
             for (j in cs.indices) {
                 val r = parseRoman(cs[j])
-                val chord = Chord((tonic + r.rootSemis) % 12, r.qual)
+                val chord = Chord((tonic + r.rootSemis) % 12, r.qual, if (r.bassSemis >= 0) (tonic + r.bassSemis) % 12 else -1)
                 val start = j * len
                 val l = if (j == cs.size - 1) spb - start else len
-                slots.add(ChordSlot(chord, cs[j], b, start, l, funcLabel(r, prog.minor), nuance(r.qual), idx))
+                slots.add(ChordSlot(chord, cs[j].replace('^', '/'), b, start, l, funcLabel(r, prog.minor), nuance(r.qual), idx))
                 idx++
             }
         }

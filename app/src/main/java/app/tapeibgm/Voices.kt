@@ -1,6 +1,8 @@
 package app.tapeibgm
 
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 
 class DrumVoice {
     var on = false
@@ -25,10 +27,11 @@ class DrumVoice {
     var amt = 0f
     var tone = 0f
     var fq = 0f
+    var gateT = 0
 }
 
 /** シンセで作ったドラム（音源ファイルなし） */
-class DrumKit(private val tm: Timbre) {
+class DrumKit(private val tm: Timbre, private val kickLen: Float = 1f, private val gated: Boolean = false) {
     private val vs = Array(NV) { DrumVoice() }
     private var ns = 0x1F3D5B79
 
@@ -58,7 +61,7 @@ class DrumKit(private val tm: Timbre) {
         return best
     }
 
-    fun hit(kind: Int, vel: Float, pan: Float) {
+    fun hit(kind: Int, vel: Float, pan: Float, len: Int = 0) {
         if (kind == Dr.HAT) {
             for (o in vs) if (o.on && o.kind == Dr.OHAT) o.dec = Dsp.coef(0.012f)
         }
@@ -75,6 +78,7 @@ class DrumKit(private val tm: Timbre) {
         v.bp = 0f
         v.prev = 0f
         v.prev2 = 0f
+        v.gateT = 0
         val c = (pan + 1f) * 0.125f
         v.gl = Dsp.sinT(0.25f - c) * 1.4142f
         v.gr = Dsp.sinT(c) * 1.4142f
@@ -83,7 +87,7 @@ class DrumKit(private val tm: Timbre) {
                 v.f = tm.kickF0
                 v.fEnd = tm.kickF1
                 v.fdec = Dsp.coef(0.035f)
-                v.dec = Dsp.coef(tm.kickDecay)
+                v.dec = Dsp.coef(tm.kickDecay * kickLen)
                 v.dec2 = Dsp.coef(0.002f)
                 v.amt = tm.kickClick
             }
@@ -92,6 +96,21 @@ class DrumKit(private val tm: Timbre) {
                 v.dec = Dsp.coef(tm.snareDecay)
                 v.dec2 = Dsp.coef(0.05f)
                 v.tone = tm.snareTone
+                if (gated) {
+                    // ゲートリバーブ：長い余韻をほぼ平らに保って、約 0.17 秒でぷつっと切る
+                    v.dec = Dsp.coef(1.2f)
+                    v.gateT = (0.17f * Dsp.SR).toInt()
+                }
+            }
+            Dr.RISER -> {
+                // ノイズのライザー：len サンプルかけて、フィルターが上がり音量も増える
+                val n = if (len < 2000) 2000 else len
+                v.f = 1f / n
+                v.ph2 = 0f
+                v.fq = 0.03f
+                v.dec2 = exp(ln(35.0) / n).toFloat()
+                v.lp = 0f
+                v.bp = 0f
             }
             Dr.CLAP -> {
                 v.dec = Dsp.coef(0.0085f)
@@ -144,6 +163,10 @@ class DrumKit(private val tm: Timbre) {
                         s = (v.lp * v.env * 0.45f + Dsp.sinT(v.ph) * v.env2 * v.tone) * 0.7f
                         v.env *= v.dec
                         v.env2 *= v.dec2
+                        if (v.gateT > 0) {
+                            v.t++
+                            if (v.t > v.gateT) v.env *= 0.98f
+                        }
                         if (v.env < 0.0006f) v.on = false
                     }
                     Dr.CLAP -> {
@@ -167,6 +190,19 @@ class DrumKit(private val tm: Timbre) {
                         s = h2 * v.env * 0.16f
                         v.env *= v.dec
                         if (v.env < 0.0006f) v.on = false
+                    }
+                    Dr.RISER -> {
+                        val n = noise()
+                        val hp = n - v.lp - 0.4f * v.bp
+                        v.bp += v.fq * hp
+                        v.lp += v.fq * v.bp
+                        if (v.fq < 1.1f) v.fq *= v.dec2
+                        val p = v.ph2
+                        var amp = p * p
+                        if (p > 0.97f) amp *= (1f - p) * 33.3f
+                        s = v.bp * amp * 0.5f
+                        v.ph2 = p + v.f
+                        if (v.ph2 >= 1f) v.on = false
                     }
                     Dr.RIM -> {
                         v.ph += 1750f / Dsp.SR

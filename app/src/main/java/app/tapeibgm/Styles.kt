@@ -12,6 +12,9 @@ object Patch {
     const val BELL = 5
     const val SUBBASS = 6
     const val SYNBASS = 7
+    // v2 で追加
+    const val SUPERSAW = 8
+    const val MALLET = 9
 }
 
 /** ドラムの種類の番号 */
@@ -24,7 +27,8 @@ object Dr {
     const val RIM = 5
     const val SHAKER = 6
     const val BRUSH = 7
-    const val COUNT = 8
+    const val COUNT = 8 // 変えてはいけない（v1 の乱数の引き方に関わる）
+    const val RISER = 8 // v2：ノイズのライザー（COUNT には入れない）
 }
 
 /** コンプ（和音）の弾き方 */
@@ -34,6 +38,7 @@ object Comp {
     const val ARP_UP = 2
     const val ARP_DOWN = 3
     const val ARP_RND = 4
+    const val MINIMAL = 5 // v2：ミニマル・ミュージックの繰り返しセル
 }
 
 /** ベースの弾き方 */
@@ -46,6 +51,10 @@ object BassK {
     const val HOUSE = 5
     const val SUBLONG = 6
     const val WALTZ = 7
+    // v2 で追加
+    const val OCT8 = 8
+    const val ROLLING = 9
+    const val GARAGE = 10
 }
 
 typealias FR = ClosedFloatingPointRange<Float>
@@ -95,7 +104,17 @@ class Style(
     val sidechain: Float,
     val bright: Float,
     val gate: FR,
-    val drumGain: Float = 1f
+    val drumGain: Float = 1f,
+    // ---- v2 で使う設定（v1 の曲では読まれない） ----
+    val struct: Int = 0, // 0=ふつう 1=EDM 2=ミニマルテクノ 3=トランス 4=ミニマル・ミュージック 5=フューチャーベース
+    val drumsOnlyChance: Float = 0.3f,
+    val electronic: Boolean = false,
+    val gatedSnare: Boolean = false,
+    val kickLen: Float = 1f,
+    val hatRoll: Float = 0f,
+    val gatePat: Array<String> = emptyArray(),
+    val slowMod: Float = 0f,
+    val wobble: Float = 0f
 )
 
 /** 1 小節ぶんのドラムパターン。vel[楽器][ステップ] 0 なら鳴らさない */
@@ -104,10 +123,13 @@ class DrumPat(val vel: Array<FloatArray>)
 object Styles {
     private val ARP_ALL = intArrayOf(Comp.ARP_UP, Comp.ARP_DOWN, Comp.ARP_RND)
 
+    /** v1 で使うジャンルの数。v1 の曲は必ずこの数で割る（変えてはいけない） */
+    const val V1_COUNT = 9
+
     val all: List<Style> = listOf(
         // 0 ローファイ
         Style(
-            id = "lofi", ja = "ローファイ・ヒップホップ",
+            id = "lofi", drumsOnlyChance = 0.35f, electronic = false, ja = "ローファイ・ヒップホップ",
             uses = "勉強・作業・夜更かし。ゆるくて古いレコードのような空気の曲に。",
             bpm = 70..88, swing = 0.18f..0.36f, minorChance = 0.4f,
             kick = arrayOf("X..x..x...X.....", "X.....x..xX.....", "X..x......X..x..", "X.....x...X..x.."),
@@ -133,7 +155,7 @@ object Styles {
         ),
         // 1 シティポップ
         Style(
-            id = "citypop", ja = "シティポップ",
+            id = "citypop", drumsOnlyChance = 0.3f, electronic = false, ja = "シティポップ",
             uses = "夜のドライブ・夏の夕暮れ・ネオンの街。80年代のきらびやかな空気に。",
             bpm = 96..118, swing = 0.0f..0.1f, minorChance = 0.2f,
             kick = arrayOf("X.....x...X..x..", "X..x..x...X.x...", "X.....x..xX....."),
@@ -159,7 +181,7 @@ object Styles {
         ),
         // 2 ネオソウル
         Style(
-            id = "neosoul", ja = "ネオソウル",
+            id = "neosoul", drumsOnlyChance = 0.3f, electronic = false, ja = "ネオソウル",
             uses = "夜のラウンジ・リラックス。ゆれるビートと深いコードの曲に。",
             bpm = 68..90, swing = 0.22f..0.4f, minorChance = 0.4f,
             kick = arrayOf("X.....x..x.x....", "X..x....x.x.....", "X.....x...x..x.."),
@@ -185,7 +207,7 @@ object Styles {
         ),
         // 3 ボサノバ
         Style(
-            id = "bossa", ja = "ボサノバ",
+            id = "bossa", drumsOnlyChance = 0.15f, electronic = false, ja = "ボサノバ",
             uses = "昼下がりのカフェ・海辺・ゆったりした休日。やさしく軽やかな曲に。",
             bpm = 100..134, swing = 0.0f..0.06f, minorChance = 0.35f,
             kick = arrayOf("X.....X.X.....X.", "X.....x.X.....x."),
@@ -209,7 +231,7 @@ object Styles {
         ),
         // 4 ハウス
         Style(
-            id = "house", ja = "ディープハウス",
+            id = "house", drumsOnlyChance = 0.5f, electronic = true, ja = "ディープハウス",
             uses = "ドライブ・運動・長時間のBGM。軽快な四つ打ちの曲に。",
             bpm = 118..126, swing = 0.0f..0.08f, minorChance = 0.6f,
             kick = arrayOf("X...X...X...X..."),
@@ -235,7 +257,7 @@ object Styles {
         ),
         // 5 アンビエント
         Style(
-            id = "ambient", ja = "アンビエント",
+            id = "ambient", drumsOnlyChance = 0.0f, electronic = false, ja = "アンビエント",
             uses = "眠る前・瞑想・読書。ほぼドラムなしで、ゆっくり漂う曲に。",
             bpm = 60..76, swing = 0.0f..0.05f, minorChance = 0.4f, drumless = 0.75f,
             kick = arrayOf("x...............", "x.......o......."),
@@ -259,7 +281,7 @@ object Styles {
         ),
         // 6 ジャズワルツ
         Style(
-            id = "waltz", ja = "ジャズワルツ",
+            id = "waltz", drumsOnlyChance = 0.1f, electronic = false, ja = "ジャズワルツ",
             uses = "散歩・やさしい午後・おとぎ話。3拍子でゆれるように進む曲に。",
             bpm = 108..150, swing = 0.1f..0.3f, minorChance = 0.35f, waltz = true,
             kick = arrayOf("x...........", "o..........."),
@@ -283,7 +305,7 @@ object Styles {
         ),
         // 7 チルDnB / ブレイクビーツ
         Style(
-            id = "dnb", ja = "チルDnB・ブレイクビーツ",
+            id = "dnb", drumsOnlyChance = 0.45f, electronic = true, ja = "チルDnB・ブレイクビーツ",
             uses = "夜の都会・ゲーム・集中したい作業。ハーフタイムで落ち着いた疾走感に。",
             bpm = 78..92, swing = 0.0f..0.12f, minorChance = 0.75f,
             kick = arrayOf("X.........x.....", "X..x......x...x.", "X.....x...x....."),
@@ -309,7 +331,7 @@ object Styles {
         ),
         // 8 ファンク / ディスコ
         Style(
-            id = "funk", ja = "ファンク・ディスコ",
+            id = "funk", drumsOnlyChance = 0.4f, electronic = false, ja = "ファンク・ディスコ",
             uses = "元気に動きたい時・ダンス・明るい朝。グルーヴで押す曲に。",
             bpm = 100..118, swing = 0.04f..0.2f, minorChance = 0.35f,
             kick = arrayOf("X..x..x...X..x..", "X...X...X...X...", "X..x...x..X..x.."),
@@ -332,6 +354,188 @@ object Styles {
             reverbMix = 0.08f..0.2f, room = 0.45f..0.7f, delayMix = 0.05f..0.2f, chorusMix = 0.2f..0.5f,
             lofiCut = 9000f..16000f, crackle = 0f..0.006f, crushChance = 0f, sidechain = 0.1f,
             bright = 1.1f, gate = 0.3f..0.65f
+        )
+        ,
+        // 9 EDM（プログレッシブ・ハウス / ビッグルーム寄り）
+        Style(
+            id = "edm", ja = "EDM・プログレッシブ", struct = 1, drumsOnlyChance = 0.5f, electronic = true,
+            uses = "運動・ドライブ・気分を上げたい時。ビルドアップとドロップで盛り上がる曲に。",
+            bpm = 124..128, swing = 0.0f..0.03f, minorChance = 0.45f,
+            kick = arrayOf("X...X...X...X..."),
+            snare = emptyArray(),
+            clap = arrayOf("....X.......X...", "....x.......x..o"),
+            hat = arrayOf("..x...x...x...x.", "x.x.x.x.x.x.x.x."),
+            ohat = arrayOf("..X...X...X...X.", "..x...x...x...x."),
+            rim = arrayOf("...o..o....o..o."),
+            shaker = arrayOf("xoxoxoxoxoxoxoxo", "oxoxoxoxoxoxoxox"),
+            ghost = 0.05f, clapLevel = 0,
+            bass = intArrayOf(BassK.HOUSE, BassK.HOUSE, BassK.SUBLONG),
+            comp = intArrayOf(Comp.STAB, Comp.SUSTAIN, Comp.STAB, Comp.SUSTAIN),
+            rhythms = arrayOf("x..x..x...x..x..", "X.....x...x.....", "x.x.x.x.x.x.x.x.", "X..x..x.X..x..x."),
+            keys = intArrayOf(Patch.SUPERSAW, Patch.SUPERSAW, Patch.SYNKEYS),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.PLUCK, Patch.SYNKEYS),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SUBBASS, Patch.SYNBASS),
+            rootless = 0.1f, tension = 0.4f, padChance = 0.85f, arpChance = 0.6f, sparkChance = 0.5f,
+            reverbMix = 0.12f..0.28f, room = 0.6f..0.85f, delayMix = 0.1f..0.25f, chorusMix = 0.2f..0.4f,
+            lofiCut = 12000f..17000f, crackle = 0f..0f, crushChance = 0f, sidechain = 0.65f,
+            bright = 1.0f, gate = 0.4f..0.8f, drumGain = 0.9f
+        ),
+        // 10 ミニマルテクノ
+        Style(
+            id = "mtechno", ja = "ミニマルテクノ", struct = 2, drumsOnlyChance = 0.5f, electronic = true,
+            uses = "集中・長時間の作業・夜ふかし。同じループがゆっくり変わっていく曲に。",
+            bpm = 122..130, swing = 0.0f..0.06f, minorChance = 0.9f,
+            kick = arrayOf("X...X...X...X..."),
+            snare = emptyArray(),
+            clap = arrayOf("....o.......o...", "....o.......o..g"),
+            hat = arrayOf("..x...x...x...x.", "..x..ox...x..ox."),
+            ohat = arrayOf("..o...o...o...o."),
+            rim = arrayOf("...o..o.o..o..o.", "..o..o..o..o..o."),
+            shaker = arrayOf("o.o.o.o.o.o.o.o.", "..o.o...o.o.o..."),
+            ghost = 0f, clapLevel = 1,
+            bass = intArrayOf(BassK.SUBLONG, BassK.HOUSE, BassK.SUBLONG),
+            comp = intArrayOf(Comp.STAB, Comp.STAB, Comp.STAB),
+            rhythms = arrayOf("..x......x....x.", "x.....x.....x...", "..x...........x.", "...x..x......x.."),
+            keys = intArrayOf(Patch.SYNKEYS, Patch.SYNKEYS, Patch.PLUCK),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.PLUCK, Patch.BELL),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SUBBASS),
+            rootless = 0.2f, tension = 0.5f, padChance = 0.3f, arpChance = 0.25f, sparkChance = 0.35f,
+            reverbMix = 0.15f..0.3f, room = 0.6f..0.9f, delayMix = 0.25f..0.45f, chorusMix = 0.05f..0.25f,
+            lofiCut = 7000f..13000f, crackle = 0f..0f, crushChance = 0f, sidechain = 0.2f,
+            bright = 0.85f, gate = 0.15f..0.35f, drumGain = 1f, kickLen = 1.5f, slowMod = 0.6f
+        ),
+        // 11 ミニマル・ミュージック（Reich / Glass 風の繰り返し）
+        Style(
+            id = "minimal", ja = "ミニマル・ミュージック", struct = 4, drumsOnlyChance = 0.05f,
+            uses = "考えごと・読書・集中。同じ音形がずれながら重なっていく、静かな反復に。",
+            bpm = 100..140, swing = 0.0f..0.0f, minorChance = 0.4f, drumless = 0.5f,
+            kick = arrayOf("x.......x......."),
+            snare = emptyArray(),
+            hat = emptyArray(),
+            rim = arrayOf("o.o.o.o.o.o.o.o.", "o..o..o..o..o..o"),
+            shaker = arrayOf("x.x.x.x.x.x.x.x.", "o.o.o.o.o.o.o.o."),
+            ghost = 0f,
+            bass = intArrayOf(BassK.SUBLONG, BassK.SUSTAIN),
+            comp = intArrayOf(Comp.MINIMAL, Comp.MINIMAL, Comp.MINIMAL),
+            rhythms = arrayOf("x...............", "x.......o......."),
+            keys = intArrayOf(Patch.MALLET, Patch.EP, Patch.MALLET, Patch.PLUCK),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.MALLET, Patch.EP, Patch.BELL),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SUBBASS),
+            rootless = 0f, tension = 0.8f, padChance = 0.5f, arpChance = 0.95f, sparkChance = 0.3f,
+            reverbMix = 0.12f..0.3f, room = 0.5f..0.8f, delayMix = 0.0f..0.1f, chorusMix = 0.0f..0.2f,
+            lofiCut = 9000f..16000f, crackle = 0f..0f, crushChance = 0f, sidechain = 0f,
+            bright = 1.0f, gate = 0.8f..1.0f, drumGain = 0.5f
+        ),
+        // 12 フューチャーベース
+        Style(
+            id = "futurebass", ja = "フューチャーベース", struct = 5, drumsOnlyChance = 0.45f, electronic = true,
+            uses = "気分転換・運動・夜の街。きらびやかなコードのうねりと大きなビートの曲に。",
+            bpm = 140..160, swing = 0.0f..0.06f, minorChance = 0.4f,
+            kick = arrayOf("X.........x.....", "X.......x.x.....", "X..x......x....."),
+            snare = arrayOf("........X......."),
+            clap = arrayOf("........X......."),
+            hat = arrayOf("x.x.x.x.x.x.x.x.", "x.xxx.x.x.xxx.x.", "xoxoxoxoxoxoxoxo"),
+            ohat = arrayOf("..............o."),
+            rim = arrayOf("...o.......o...."),
+            shaker = arrayOf("o.o.o.o.o.o.o.o."),
+            ghost = 0.1f, clapLevel = 0,
+            bass = intArrayOf(BassK.SUBLONG, BassK.SYNC, BassK.SUBLONG),
+            comp = intArrayOf(Comp.STAB, Comp.STAB, Comp.SUSTAIN),
+            rhythms = arrayOf("X..x..x...x.x...", "x.x.x.x.x.x.x.x.", "X..x..x..x..x..x", "X.....x...x..x.."),
+            keys = intArrayOf(Patch.SUPERSAW, Patch.SUPERSAW, Patch.SUPERSAW, Patch.SYNKEYS),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.PLUCK, Patch.BELL),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SUBBASS, Patch.SYNBASS),
+            rootless = 0.1f, tension = 0.5f, padChance = 0.7f, arpChance = 0.5f, sparkChance = 0.6f,
+            reverbMix = 0.15f..0.3f, room = 0.65f..0.9f, delayMix = 0.1f..0.25f, chorusMix = 0.3f..0.6f,
+            lofiCut = 11000f..16000f, crackle = 0f..0f, crushChance = 0f, sidechain = 0.8f,
+            bright = 1.05f, gate = 0.35f..0.7f, drumGain = 0.95f, hatRoll = 0.4f, wobble = 1f
+        ),
+        // 13 シンセウェイヴ
+        Style(
+            id = "synthwave", ja = "シンセウェイヴ", struct = 0, drumsOnlyChance = 0.4f, electronic = true,
+            uses = "夜のドライブ・80年代SF・ネオンの街。ゲートリバーブのスネアとアルペジオの曲に。",
+            bpm = 85..110, swing = 0.0f..0.02f, minorChance = 0.8f,
+            kick = arrayOf("X.....x.X.......", "X.......X......."),
+            snare = arrayOf("....X.......X..."),
+            clap = arrayOf("....x.......x..."),
+            hat = arrayOf("x.x.x.x.x.x.x.x.", "xoxoxoxoxoxoxoxo"),
+            ohat = arrayOf("..............x."),
+            rim = arrayOf("..o...o...o...o."),
+            shaker = arrayOf("x.x.x.x.x.x.x.x."),
+            ghost = 0.05f, clapLevel = 2,
+            bass = intArrayOf(BassK.OCT8, BassK.OCT8, BassK.SYNC),
+            comp = intArrayOf(Comp.STAB, Comp.SUSTAIN, Comp.ARP_UP, Comp.SUSTAIN),
+            rhythms = arrayOf("X.......x.......", "x..x..x...x..x..", "X.....x.x.....x."),
+            keys = intArrayOf(Patch.SYNKEYS, Patch.SYNKEYS, Patch.SUPERSAW, Patch.ORGAN),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.SYNKEYS, Patch.PLUCK),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SYNBASS),
+            rootless = 0.1f, tension = 0.35f, padChance = 0.9f, arpChance = 0.8f, sparkChance = 0.4f,
+            reverbMix = 0.2f..0.4f, room = 0.7f..0.92f, delayMix = 0.15f..0.3f, chorusMix = 0.5f..0.9f,
+            lofiCut = 7000f..13000f, crackle = 0f..0f, crushChance = 0.1f, sidechain = 0f,
+            bright = 1.0f, gate = 0.6f..0.95f, drumGain = 1f, gatedSnare = true
+        ),
+        // 14 トランス
+        Style(
+            id = "trance", ja = "トランス", struct = 3, drumsOnlyChance = 0.45f, electronic = true,
+            uses = "運動・長距離のドライブ・高揚したい時。ゲートのかかったパッドと長いブレイクダウンの曲に。",
+            bpm = 134..140, swing = 0.0f..0.0f, minorChance = 0.85f,
+            kick = arrayOf("X...X...X...X..."),
+            snare = emptyArray(),
+            clap = arrayOf("....x.......x..."),
+            hat = arrayOf("..x...x...x...x.", "x.x.x.x.x.x.x.x."),
+            ohat = arrayOf("..X...X...X...X."),
+            rim = arrayOf("...o..o....o..o."),
+            shaker = arrayOf("xoxoxoxoxoxoxoxo"),
+            ghost = 0f, clapLevel = 1,
+            bass = intArrayOf(BassK.ROLLING, BassK.ROLLING, BassK.HOUSE),
+            comp = intArrayOf(Comp.SUSTAIN, Comp.SUSTAIN, Comp.STAB),
+            rhythms = arrayOf("x.......x.......", "X..x..x...x.....", "x.x.x.x.x.x.x.x."),
+            keys = intArrayOf(Patch.SUPERSAW, Patch.SUPERSAW, Patch.SYNKEYS),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.PLUCK, Patch.PLUCK, Patch.SYNKEYS),
+            spark = intArrayOf(Patch.BELL),
+            bassVoice = intArrayOf(Patch.SYNBASS),
+            rootless = 0.1f, tension = 0.3f, padChance = 1f, arpChance = 0.85f, sparkChance = 0.6f,
+            reverbMix = 0.2f..0.4f, room = 0.7f..0.92f, delayMix = 0.2f..0.35f, chorusMix = 0.3f..0.6f,
+            lofiCut = 11000f..16000f, crackle = 0f..0f, crushChance = 0f, sidechain = 0.55f,
+            bright = 1.05f, gate = 0.5f..1.0f, drumGain = 0.95f,
+            gatePat = arrayOf("xx.xx.xx.xx.xx.x", "x.xxx.xxx.xxx.xx", "xx.x.xx.xx.x.xx.")
+        ),
+        // 15 UKガラージ / 2ステップ
+        Style(
+            id = "garage", ja = "UKガラージ・2ステップ", struct = 0, drumsOnlyChance = 0.4f, electronic = true,
+            uses = "夜の街歩き・ちょっとおしゃれな作業。はねるビートとやわらかいコードの曲に。",
+            bpm = 130..136, swing = 0.25f..0.4f, minorChance = 0.55f,
+            kick = arrayOf("X.........X.....", "X.......X.X.....", "X..x......X....."),
+            snare = arrayOf("....X.......X...", "....X..o....X..o"),
+            clap = arrayOf("....o.......o..."),
+            hat = arrayOf("x.xox.xox.xox.xo", "x.x.x.x.x.x.x.x.", "xoxoxoxoxoxoxoxo"),
+            ohat = arrayOf("..........x....."),
+            rim = arrayOf("..o.o..o..o..o.."),
+            shaker = arrayOf("o.o.o.o.o.o.o.o."),
+            ghost = 0.3f, clapLevel = 1,
+            bass = intArrayOf(BassK.GARAGE, BassK.GARAGE, BassK.SUBLONG),
+            comp = intArrayOf(Comp.STAB, Comp.STAB, Comp.ARP_UP, Comp.SUSTAIN),
+            rhythms = arrayOf("x..x..x...x..x..", "..x..x..x..x..x.", "X.....x..x..x..."),
+            keys = intArrayOf(Patch.ORGAN, Patch.EP, Patch.SYNKEYS),
+            pad = intArrayOf(Patch.PAD),
+            arp = intArrayOf(Patch.PLUCK, Patch.EP),
+            spark = intArrayOf(Patch.BELL, Patch.EP),
+            bassVoice = intArrayOf(Patch.SUBBASS),
+            rootless = 0.6f, tension = 0.8f, padChance = 0.6f, arpChance = 0.35f, sparkChance = 0.5f,
+            reverbMix = 0.15f..0.3f, room = 0.6f..0.85f, delayMix = 0.1f..0.3f, chorusMix = 0.2f..0.5f,
+            lofiCut = 6500f..12000f, crackle = 0f..0.015f, crushChance = 0.1f, sidechain = 0.1f,
+            bright = 0.9f, gate = 0.3f..0.6f, drumGain = 1f, hatRoll = 0.05f
         )
     )
 

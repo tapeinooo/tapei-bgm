@@ -25,6 +25,8 @@ data class NowPlaying(
     val playing: Boolean = false,
     val title: String = "たぺいBGM",
     val seed: Long = 0L,
+    val ver: Int = 1,
+    val drumsOnly: Boolean = false,
     val genre: String = "",
     val keyName: String = "",
     val bpm: Int = 0,
@@ -155,6 +157,7 @@ object Engine {
     @Volatile private var skipReq = false
     @Volatile private var hasPending = false
     @Volatile private var pendingSeed = 0L
+    @Volatile private var pendingVer = 1
     @Volatile private var volume = 0.8f
     @Volatile private var duckTarget = 1f
 
@@ -167,6 +170,7 @@ object Engine {
     private var focusReq: AudioFocusRequest? = null
     private var resumeOnGain = false
     private var firstSeed = 0L
+    private var firstVer = SongPlan.CURRENT_VER
 
     private const val SR = 44100
     private const val B = 1024
@@ -182,8 +186,9 @@ object Engine {
     fun prepare() {
         if (firstSeed != 0L) return
         firstSeed = randomSeed()
+        firstVer = SongPlan.CURRENT_VER
         try {
-            val plan = SongPlan(firstSeed)
+            val plan = SongPlan(firstSeed, firstVer)
             _state.value = buildState(plan, 0, false, FloatArray(24))
         } catch (e: Exception) {
             // 表示用なので失敗しても何もしない
@@ -224,8 +229,9 @@ object Engine {
         if (!wantPlay) play() else signal()
     }
 
-    fun playSeed(seed: Long) {
+    fun playSeed(seed: Long, ver: Int) {
         pendingSeed = seed
+        pendingVer = ver
         hasPending = true
         if (!wantPlay) play() else signal()
     }
@@ -390,18 +396,21 @@ object Engine {
                 }
                 var c = cur
                 if (c == null) {
+                    var ver = SongPlan.CURRENT_VER
                     val seed = if (hasPending) {
                         hasPending = false
+                        ver = pendingVer
                         pendingSeed
                     } else if (firstSeed != 0L) {
                         val s = firstSeed
                         firstSeed = 0L
+                        ver = firstVer
                         s
                     } else {
                         randomSeed()
                     }
                     skipReq = false
-                    c = SongRenderer(SongPlan(seed))
+                    c = SongRenderer(SongPlan(seed, ver))
                     cur = c
                 } else if (hasPending || skipReq) {
                     if (nxt != null) {
@@ -409,20 +418,22 @@ object Engine {
                         cur = c
                         nxt = null
                     }
+                    var ver = SongPlan.CURRENT_VER
                     val seed = if (hasPending) {
                         hasPending = false
+                        ver = pendingVer
                         pendingSeed
                     } else {
                         randomSeed()
                     }
                     skipReq = false
-                    nxt = SongRenderer(SongPlan(seed))
+                    nxt = SongRenderer(SongPlan(seed, ver))
                     fadePos = 0
                     fadeTotal = (1.2f * SR).toInt()
                 }
                 val cf = if (Prefs.crossfade) 5 * SR else (0.6f * SR).toInt()
                 if (nxt == null && c != null && c.pos >= c.plan.totalSamples - cf) {
-                    nxt = SongRenderer(SongPlan(randomSeed()))
+                    nxt = SongRenderer(SongPlan(randomSeed(), SongPlan.CURRENT_VER))
                     fadePos = 0
                     fadeTotal = cf
                 }
@@ -526,29 +537,32 @@ object Engine {
         if (sec.rp.byBar[loopBar].isEmpty()) idx = 0
         val slot = sec.rp.slots[idx]
         val prog = sec.rp.prog
+        val dOnly = sec.mode == 1
         var progress = pos.toFloat() / plan.totalSamples
         if (progress > 1f) progress = 1f
         return NowPlaying(
             playing = playing,
-            title = plan.title,
+            title = if (plan.drumTrack) plan.title + "（ドラムだけ）" else plan.title,
             seed = plan.seed,
+            ver = plan.ver,
+            drumsOnly = dOnly,
             genre = plan.style.ja,
-            keyName = plan.keyName(sec),
+            keyName = if (plan.drumTrack) "ドラムだけ" else plan.keyName(sec),
             bpm = plan.bpm,
             timeSig = if (plan.waltz) "3/4" else "4/4",
             sectionName = sec.name,
-            progName = prog.nameJa,
-            progAlt = prog.nameAlt,
-            progDesc = prog.desc,
-            progLine = sec.progLine,
-            songs = prog.songs,
-            uses = if (prog.generated) plan.style.uses else prog.uses,
-            generated = prog.generated,
+            progName = if (dOnly) "ドラムだけ" else prog.nameJa,
+            progAlt = if (dOnly) "Drums only" else prog.nameAlt,
+            progDesc = if (dOnly) "コードもベースもお休みして、ビートだけで進む時間です。" else prog.desc,
+            progLine = if (dOnly) "" else sec.progLine,
+            songs = if (dOnly) emptyList() else prog.songs,
+            uses = if (dOnly) "" else if (prog.generated) plan.style.uses else prog.uses,
+            generated = if (dOnly) false else prog.generated,
             chords = sec.ui,
-            chordIndex = idx,
-            chordFrac = frac,
-            bassPc = slot.chord.root,
-            tonesPc = slot.chord.pcs(),
+            chordIndex = if (dOnly) -1 else idx,
+            chordFrac = if (dOnly) 0f else frac,
+            bassPc = if (dOnly) -1 else slot.chord.bassPc(),
+            tonesPc = if (dOnly) IntArray(0) else slot.chord.pcs(),
             flats = sec.flats,
             progress = progress,
             spectrum = bands

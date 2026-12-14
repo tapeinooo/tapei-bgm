@@ -12,7 +12,8 @@ import java.util.Locale
 object Prefs {
     private var sp: SharedPreferences? = null
 
-    data class Fav(val seed: Long, val title: String, val genre: String, val date: String)
+    /** ver は曲の作り方の版（保存されていなければ 1＝最初の版）。同じ seed でも ver が違えば別の曲 */
+    data class Fav(val seed: Long, val title: String, val genre: String, val date: String, val ver: Int = 1)
 
     fun init(ctx: Context) {
         sp = ctx.applicationContext.getSharedPreferences("tapeibgm", Context.MODE_PRIVATE)
@@ -28,7 +29,7 @@ object Prefs {
             val arr = JSONArray(s)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                out.add(Fav(o.getLong("seed"), o.optString("title"), o.optString("genre"), o.optString("date")))
+                out.add(Fav(o.getLong("seed"), o.optString("title"), o.optString("genre"), o.optString("date"), o.optInt("ver", 1)))
             }
         } catch (e: Exception) {
             // 読めなければ空として扱う
@@ -44,29 +45,30 @@ object Prefs {
             o.put("title", f.title)
             o.put("genre", f.genre)
             o.put("date", f.date)
+            o.put("ver", f.ver)
             arr.put(o)
         }
         p().edit().putString("favs", arr.toString()).apply()
     }
 
-    fun isFavorite(seed: Long): Boolean = favorites().any { it.seed == seed }
+    fun isFavorite(seed: Long, ver: Int): Boolean = favorites().any { it.seed == seed && it.ver == ver }
 
-    fun addFavorite(seed: Long, title: String, genre: String) {
+    fun addFavorite(seed: Long, ver: Int, title: String, genre: String) {
         val list = favorites().toMutableList()
-        if (list.any { it.seed == seed }) return
+        if (list.any { it.seed == seed && it.ver == ver }) return
         val date = SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN).format(Date())
-        list.add(0, Fav(seed, title, genre, date))
+        list.add(0, Fav(seed, title, genre, date, ver))
         saveFavs(list)
     }
 
-    fun removeFavorite(seed: Long) {
-        saveFavs(favorites().filter { it.seed != seed })
+    fun removeFavorite(seed: Long, ver: Int) {
+        saveFavs(favorites().filter { !(it.seed == seed && it.ver == ver) })
     }
 
     /** 元に戻す用：位置を指定して入れ直す */
     fun insertFavorite(index: Int, fav: Fav) {
         val list = favorites().toMutableList()
-        if (list.any { it.seed == fav.seed }) return
+        if (list.any { it.seed == fav.seed && it.ver == fav.ver }) return
         list.add(if (index in 0..list.size) index else list.size, fav)
         saveFavs(list)
     }
@@ -74,7 +76,17 @@ object Prefs {
     // ---- 設定 ----
     fun enabledGenres(): Set<String> {
         val s = p().getStringSet("genres", null)
-        return if (s == null) Styles.all.map { it.id }.toSet() else HashSet(s)
+        if (s == null) {
+            p().edit().putBoolean("genres_v2_added", true).apply()
+            return Styles.all.map { it.id }.toSet()
+        }
+        val cur = HashSet(s)
+        // v2 で増えたジャンルは、以前に設定を保存していても最初はオンにする（一度だけ）
+        if (!p().getBoolean("genres_v2_added", false)) {
+            for (i in Styles.V1_COUNT until Styles.all.size) cur.add(Styles.all[i].id)
+            p().edit().putStringSet("genres", cur).putBoolean("genres_v2_added", true).apply()
+        }
+        return cur
     }
 
     fun setGenreEnabled(id: String, on: Boolean) {

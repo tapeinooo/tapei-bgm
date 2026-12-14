@@ -19,6 +19,7 @@ class Prog(
 )
 
 object Progressions {
+    /** v1（最初の版）の進行一覧。お気に入りを守るため、中身も順番も変えないこと */
     val all: List<Prog> = listOf(
         Prog(
             "marusa", "丸サ進行", "Just the Two of Us 進行",
@@ -374,12 +375,16 @@ object Progressions {
         )
     )
 
-    /** ジャンルとモードに合う進行の候補。なければ条件をゆるめる */
-    fun pool(styleId: String, minor: Boolean, waltz: Boolean): List<Prog> {
-        val base = all.filter { it.waltz == waltz && it.genres.contains(styleId) }
+    /** v2 以降で使う全進行（v1 の一覧は絶対に変えず、あとに足すだけ） */
+    val allV2: List<Prog> = all + ProgExtra.list
+
+    /** ジャンルとモードに合う進行の候補。なければ条件をゆるめる。ver=1 は昔の一覧だけを見る */
+    fun pool(styleId: String, minor: Boolean, waltz: Boolean, ver: Int = 1): List<Prog> {
+        val src = if (ver >= 2) allV2 else all
+        val base = src.filter { it.waltz == waltz && it.genres.contains(styleId) }
         val exact = base.filter { it.minor == minor }
         if (exact.isNotEmpty()) return exact
         if (base.isNotEmpty()) return base
-        return all.filter { it.waltz == waltz }
+        return src.filter { it.waltz == waltz }
     }
 }

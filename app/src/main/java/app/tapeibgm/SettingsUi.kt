@@ -47,7 +47,7 @@ fun SectionTitle(text: String) {
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long) -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int) -> Unit) {
     var favs by remember { mutableStateOf(Prefs.favorites()) }
     var enabled by remember { mutableStateOf(Prefs.enabledGenres()) }
     var length by remember { mutableIntStateOf(Prefs.songLength) }
@@ -177,7 +177,7 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long) -> Unit) {
             }
             for (f in favs) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircleBtn(38.dp, Pal.Mint.copy(alpha = 0.15f), Pal.Mint, onClick = { onPlaySeed(f.seed) }) {
+                    CircleBtn(38.dp, Pal.Mint.copy(alpha = 0.15f), Pal.Mint, onClick = { onPlaySeed(f.seed, f.ver) }) {
                         TransportIcon(0, Pal.Mint, 16.dp)
                     }
                     Column(Modifier.weight(1f)) {
@@ -189,8 +189,8 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long) -> Unit) {
                             .size(34.dp)
                             .clip(CircleShape)
                             .clickable {
-                                val idx = favs.indexOfFirst { it.seed == f.seed }
-                                Prefs.removeFavorite(f.seed)
+                                val idx = favs.indexOfFirst { it.seed == f.seed && it.ver == f.ver }
+                                Prefs.removeFavorite(f.seed, f.ver)
                                 favs = Prefs.favorites()
                                 removed = Pair(if (idx < 0) 0 else idx, f)
                             },

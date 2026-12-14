@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -163,7 +164,7 @@ fun TransportIcon(kind: Int, color: Color, dp: Dp) {
 fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val np by Engine.state.collectAsState()
-    var fav by remember(np.seed) { mutableStateOf(Prefs.isFavorite(np.seed)) }
+    var fav by remember(np.seed, np.ver) { mutableStateOf(Prefs.isFavorite(np.seed, np.ver)) }
     Column(
         Modifier
             .fillMaxSize()
@@ -208,7 +209,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
                 TransportIcon(2, Pal.Text, 22.dp)
             }
             CircleBtn(52.dp, Pal.Card, if (fav) Pal.Amber else Pal.Border, onClick = {
-                if (fav) Prefs.removeFavorite(np.seed) else Prefs.addFavorite(np.seed, np.title, np.genre)
+                if (fav) Prefs.removeFavorite(np.seed, np.ver) else Prefs.addFavorite(np.seed, np.ver, np.title, np.genre)
                 fav = !fav
             }) {
                 Text(if (fav) "★" else "☆", color = if (fav) Pal.Amber else Pal.Muted, fontSize = 26.sp)
@@ -267,7 +268,7 @@ fun MainCard(np: NowPlaying) {
         for (row in rows) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (iv in row) {
-                    ChordCard(iv.value, iv.index == np.chordIndex, np.chordFrac, Modifier.weight(1f))
+                    ChordCard(iv.value, iv.index == np.chordIndex, np.chordFrac, Modifier.weight(1f).alpha(if (np.drumsOnly) 0.28f else 1f))
                 }
                 for (k in row.size until 4) Spacer(Modifier.weight(1f))
             }
@@ -275,7 +276,13 @@ fun MainCard(np: NowPlaying) {
 
         // いまのコードの説明
         val cur = np.chords.getOrNull(np.chordIndex)
-        if (cur != null) {
+        if (np.drumsOnly) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("ドラムだけ", color = Pal.Amber, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Tag("DRUMS ONLY", Pal.Amber)
+                Text("コードもベースもお休み中。ビートだけを楽しむ時間です", color = Pal.Muted, fontSize = 13.sp)
+            }
+        } else if (cur != null) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(cur.symbol, color = Pal.Mint, fontSize = 34.sp, fontWeight = FontWeight.Bold)

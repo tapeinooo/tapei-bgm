@@ -79,6 +79,15 @@ class FxParams(rng: Random, st: Style, bpm: Int) {
     val delaySamples = ((60.0 / bpm) * delayBeats * Dsp.SRD).toInt()
 }
 
+/** v2 で追加した音色のパラメータ（メインの乱数とは別の乱数で作るので、v1 の曲には影響しない） */
+class Tm2(rng: Random, st: Style, bpm: Int) {
+    val spread: Float = 12f + 16f * rng.nextFloat()
+    val sawCut: Float = (2200f + 2200f * rng.nextFloat()) * (if (st.bright > 1.2f) 1.2f else st.bright)
+    val wobRate: Float = bpm / 60f * floatArrayOf(0.5f, 1f, 2f)[rng.nextInt(3)]
+    val wobCents: Float = (6f + 14f * rng.nextFloat()) * st.wobble
+    val wobVol: Float = (0.15f + 0.25f * rng.nextFloat()) * st.wobble
+}
+
 /** 曲の中の 1 つの部分（イントロ・Aメロ・サビなど） */
 class Section(
     val name: String,
@@ -99,7 +108,16 @@ class Section(
     val arpRate: Int,
     val brightness: Float,
     val dropBar: Int,
-    val fill: Boolean
+    val fill: Boolean,
+    // ---- v2 で追加（v1 の曲では既定値のまま） ----
+    /** 0=ふつう 1=ドラムだけ 2=ビルドアップ 3=ドロップ 4=ブレイクダウン */
+    val mode: Int = 0,
+    /** 16 分のゲート（トランスゲート）。null ならなし */
+    val gate: String? = null,
+    /** ドラムだけの部分で、やわらかい低音の一発とライザーを足すか */
+    val soft: Boolean = false,
+    /** ミニマルで、何回目のくり返しか（足し算で増えていく量） */
+    val phase: Int = 0
 ) {
     val ui: List<ChordUi> = rp.slots.map { ChordUi(it.chord.symbol(flats), it.degree, it.func, it.nuance, it.bar) }
     val progLine: String = chordLine(ui)
@@ -124,7 +142,24 @@ object BassPats {
         arrayOf("0:R:6,6:5:4,8:R:6,14:5:2", "0:R:6,6:5:4,10:R:2,12:5:4"),
         arrayOf("2:R:2,6:R:2,10:R:2,14:R:2", "2:R:3,6:R:2,10:R:3,14:R:2", "1:R:2,3:R:1,6:R:2,10:R:2,14:R:2"),
         arrayOf("0:R:L", "0:R:12,14:R:2", "0:R:8,10:R:L"),
-        arrayOf("0:R:10", "0:R:6,6:5:L", "0:R:4,4:W:4,8:W:4")
+        arrayOf("0:R:10", "0:R:6,6:5:L", "0:R:4,4:W:4,8:W:4"),
+        // ---- v2 で追加（8 以降）----
+        // 8: 8 分音符のオクターブベース（シンセウェイヴ）
+        arrayOf(
+            "0:R:2,2:8:2,4:R:2,6:8:2,8:R:2,10:8:2,12:R:2,14:8:2",
+            "0:R:2,2:8:2,4:R:2,6:8:2,8:R:2,10:8:2,12:R:2,14:5:2"
+        ),
+        // 9: ローリングベース（トランス）：キックの裏の 3 連打
+        arrayOf(
+            "1:R:1,2:R:1,3:R:1,5:R:1,6:R:1,7:R:1,9:R:1,10:R:1,11:R:1,13:R:1,14:R:1,15:R:1",
+            "1:R:1,2:R:1,3:R:1,5:R:1,6:R:1,7:R:1,9:R:1,10:R:1,11:R:1,13:R:1,14:R:1,15:8:1"
+        ),
+        // 10: ガラージのサブベース（はねる）
+        arrayOf(
+            "0:R:3,6:R:2,8:5:3,11:R:2",
+            "0:R:4,5:R:2,10:R:3,13:5:2",
+            "0:R:2,3:R:2,8:R:4,12:5:2"
+        )
     )
 }
 
@@ -144,11 +179,20 @@ object Titles {
     }
 }
 
-/** seed だけで中身がすべて決まる 1 曲ぶんの設計図 */
-class SongPlan(val seed: Long) {
+/**
+ * seed だけで中身がすべて決まる 1 曲ぶんの設計図。
+ * ver は「曲の作り方の版」。ver=1 は最初の版（お気に入りを同じ曲で鳴らすため、乱数の引き方も含めて絶対に変えない）。
+ * 曲の中身が変わる変更をするときは ver を増やして、新しい分岐として足すこと。
+ */
+class SongPlan(val seed: Long, val ver: Int = 1) {
     private val rng = Random(seed)
 
-    val genreIdx: Int = ((seed shr 2) and 15L).toInt() % Styles.all.size
+    // ※ここから buildV1 までの乱数の引き方は v1 と v2 で共通。順番を変えると v1 の曲が変わる。
+    val genreIdx: Int = if (ver <= 1) {
+        ((seed shr 2) and 15L).toInt() % Styles.V1_COUNT
+    } else {
+        ((seed shr 2) and 31L).toInt() % Styles.all.size
+    }
     val style: Style = Styles.all[genreIdx]
     private val lengthClass: Int = ((seed and 3L).toInt()).let { if (it > 2) 1 else it }
     val waltz: Boolean = style.waltz
@@ -179,14 +223,35 @@ class SongPlan(val seed: Long) {
     private val drumSel: IntArray = Styles.pickSel(rng)
 
     val tonic: Int = rng.nextInt(12)
-    val minor: Boolean
-    val sections: List<Section>
-    val totalBars: Int
+
+    // ---- v2 用（メインの乱数 rng とは別の流れ） ----
+    private val drng = Random(seed xor 0x2F6E2B1A5L)
+    val tm2 = Tm2(Random(seed xor 0x5A17C0DEL), style, bpm)
+
+    /** ドラムだけの短い曲（ビートのインタールード）か */
+    val drumTrack: Boolean = ver >= 2 && !waltz && style.drumless < 0.4f && style.drumsOnlyChance > 0.05f &&
+        Random(seed xor 0x7B3D9F1L).nextFloat() < 0.09f
+
+    var minor: Boolean = false
+        private set
+    var sections: List<Section> = emptyList()
+        private set
+    var totalBars: Int = 0
+        private set
     val stepSamples: Double = 60.0 / bpm / 4.0 * Dsp.SRD
     val barSamples: Double = stepSamples * spb
-    val totalSamples: Int
+    var totalSamples: Int = 0
+        private set
 
     init {
+        if (ver <= 1) buildV1() else buildV2()
+        totalSamples = (totalBars * barSamples).toInt()
+    }
+
+    // ================================================================
+    // v1：最初の版。乱数の引き方・順番を一切変えないこと
+    // ================================================================
+    private fun buildV1() {
         val minorPref = rng.nextFloat() < style.minorChance
         val pool = Progressions.pool(style.id, minorPref, waltz)
         val pA: Prog = if (rng.nextFloat() < 0.18f) {
@@ -279,7 +344,225 @@ class SongPlan(val seed: Long) {
         }
         sections = list
         totalBars = bar
-        totalSamples = (bar * barSamples).toInt()
+    }
+
+    // ================================================================
+    // v2：新ジャンル・ドラムだけ・たくさんの進行
+    // ================================================================
+    private fun buildV2() {
+        val minorPref = rng.nextFloat() < style.minorChance
+        val pool = Progressions.pool(style.id, minorPref, waltz, 2)
+        val pA: Prog = if (rng.nextFloat() < 0.28f) {
+            Generator.generate2(Random(rng.nextLong()), minorPref, style.id, rng.nextBoolean())
+        } else {
+            pool[rng.nextInt(pool.size)]
+        }
+        minor = pA.minor
+        val pool2 = Progressions.pool(style.id, minor, waltz, 2).filter { it.id != pA.id && it.minor == minor }
+        fun other(): Prog {
+            return if (pool2.isEmpty() || rng.nextFloat() < 0.25f) {
+                Generator.generate2(Random(rng.nextLong()), minor, style.id, rng.nextBoolean())
+            } else {
+                pool2[rng.nextInt(pool2.size)]
+            }
+        }
+        val pB: Prog = other()
+        val pC: Prog = if (rng.nextFloat() < 0.35f) pA else other()
+        val barSec = beatsPerBar * 60f / bpm
+
+        if (drumTrack) {
+            buildDrumTrack(pA, barSec)
+            return
+        }
+
+        // 構成（kind: 0 イントロ 1 A 2 B 3 サビ 4 間奏 5 アウトロ 6 ドラムだけ 7 ビルドアップ 8 ドロップ 9 ブレイクダウン 10 ループ）
+        var tpl: IntArray = when (style.struct) {
+            1 -> if (rng.nextBoolean()) intArrayOf(0, 1, 7, 8, 9, 7, 8, 5) else intArrayOf(0, 1, 2, 7, 8, 9, 7, 8, 5)
+            2 -> intArrayOf(0, 10, 10, 10, 9, 10, 10, 5)
+            3 -> if (rng.nextBoolean()) intArrayOf(0, 1, 7, 8, 9, 9, 7, 8, 5) else intArrayOf(0, 1, 2, 9, 7, 8, 9, 7, 8, 5)
+            4 -> intArrayOf(0, 10, 10, 10, 10, 10, 5)
+            5 -> if (rng.nextBoolean()) intArrayOf(0, 7, 8, 2, 7, 8, 5) else intArrayOf(0, 1, 7, 8, 9, 7, 8, 5)
+            else -> arrayOf(
+                intArrayOf(0, 1, 2, 3, 4, 1, 3, 3, 5),
+                intArrayOf(0, 1, 2, 3, 1, 2, 3, 5),
+                intArrayOf(0, 1, 1, 3, 4, 3, 5),
+                intArrayOf(0, 1, 3, 4, 1, 3, 3, 5)
+            )[rng.nextInt(4)]
+        }
+
+        // ドラムだけの部分を入れるか（0=なし 1=ドラムのイントロ 2=曲の途中 3=ドラムで終わる）
+        var breakType = 0
+        if (hasDrums && style.drumsOnlyChance > 0f && drng.nextFloat() < style.drumsOnlyChance) {
+            val r = drng.nextFloat()
+            breakType = if (r < 0.4f) 1 else if (r < 0.75f) 2 else 3
+            if (style.struct == 4) breakType = 1
+        }
+        if (breakType == 2) {
+            var at = tpl.indexOfLast { it == 3 || it == 8 }
+            if (at < 0) at = tpl.size / 2
+            if (at > 0 && tpl[at - 1] == 7) at -= 1
+            if (at < 1) at = 1
+            val l2 = ArrayList<Int>()
+            for (i in tpl.indices) {
+                if (i == at) l2.add(6)
+                l2.add(tpl[i])
+            }
+            tpl = l2.toIntArray()
+        }
+
+        val baseBars = intArrayOf(4, 8, 8, 8, 4, 4, 4, 8, 16, 8, 8)
+        var sumBase = 0
+        for (k in tpl) sumBase += baseBars[k]
+        val targetSec = floatArrayOf(150f, 210f, 270f)[lengthClass] * (0.9f + 0.2f * rng.nextFloat())
+        val sc = targetSec / barSec / sumBase
+
+        val names = arrayOf("イントロ", "Aメロ", "Bメロ", "サビ", "間奏", "アウトロ", "ドラムだけ", "ビルドアップ", "ドロップ", "ブレイクダウン", "ループ")
+        val lastBig = tpl.indexOfLast { it == 3 || it == 8 }
+        val bigCount = tpl.count { it == 3 || it == 8 }
+        val modulate = (style.struct == 0 || style.struct == 1) && bigCount >= 2 && rng.nextFloat() < 0.3f
+        val modShift = if (rng.nextBoolean()) 1 else 2
+        val interludeProg = if (rng.nextBoolean()) pA else pB
+        val bp = BassPats.pats[if (waltz) BassK.WALTZ else bassKind]
+        val bpPick1 = bp[rng.nextInt(bp.size)]
+        val bpPick2 = bp[rng.nextInt(bp.size)]
+
+        val list = ArrayList<Section>()
+        var bar = 0
+        var loopIdx = 0
+        for (idx in tpl.indices) {
+            val kind = tpl[idx]
+            val nextKind = if (idx + 1 < tpl.size) tpl[idx + 1] else -1
+            val prog: Prog = when (kind) {
+                0, 1, 5, 6 -> pA
+                2, 9 -> pB
+                3, 8 -> pC
+                7 -> if (nextKind == 8 || nextKind == 3) pC else pA
+                10 -> if (style.struct == 4 && loopIdx % 2 == 1) pB else pA
+                else -> interludeProg
+            }
+            val shift = if (modulate && idx == lastBig) modShift else 0
+            val sTonic = (tonic + shift) % 12
+            val rp = Theory.resolve(prog, sTonic, spb)
+            val l = if (rp.bars < 4) 4 else rp.bars
+            var b = (baseBars[kind] * sc).roundToInt()
+            when (kind) {
+                0, 4, 5 -> b = if (b <= 4) 4 else 8
+                6 -> b = if (drng.nextBoolean()) 4 else 8
+                7 -> b = if (sc < 0.75f) 4 else 8
+                else -> {
+                    b = ((b + l / 2) / l) * l
+                    if (b < l) b = l
+                    if (b > 32) b = 32
+                }
+            }
+            if (kind == 8 && b < 8) b = 8
+
+            val li = if (kind == 10) loopIdx else 0
+            if (kind == 10) loopIdx++
+
+            // ドラムだけにする部分（イントロ／アウトロ）
+            val dOnly = kind == 6 || (breakType == 1 && idx == 0) || (breakType == 3 && idx == tpl.size - 1)
+
+            val level = when (kind) {
+                0 -> 0
+                1, 2, 4, 6, 7 -> 1
+                3, 8 -> 2
+                5, 9 -> 0
+                else -> if (li >= 2) 2 else 1
+            }
+            val act: BooleanArray = if (dOnly) {
+                booleanArrayOf(true, false, false, false, false, false)
+            } else when (kind) {
+                0 -> booleanArrayOf(hasDrums && rng.nextFloat() < 0.35f, rng.nextFloat() < 0.4f, true, hasPad, hasArp && rng.nextBoolean(), false)
+                1 -> booleanArrayOf(hasDrums, true, true, hasPad && rng.nextFloat() < 0.6f, hasArp && rng.nextFloat() < 0.4f, false)
+                2 -> booleanArrayOf(hasDrums, true, true, hasPad, hasArp, hasSpark && rng.nextFloat() < 0.4f)
+                3 -> booleanArrayOf(hasDrums, true, true, hasPad, hasArp, hasSpark)
+                4 -> booleanArrayOf(hasDrums && rng.nextFloat() < 0.6f, rng.nextFloat() < 0.6f, true, hasPad, hasArp, hasSpark)
+                7 -> booleanArrayOf(hasDrums, rng.nextFloat() < 0.3f, true, hasPad, hasArp && rng.nextFloat() < 0.5f, false)
+                8 -> booleanArrayOf(hasDrums, true, true, hasPad && rng.nextFloat() < 0.5f, hasArp, hasSpark)
+                9 -> booleanArrayOf(false, false, rng.nextFloat() < 0.35f, true, hasArp && rng.nextFloat() < 0.5f, hasSpark)
+                10 -> if (style.struct == 4) {
+                    booleanArrayOf(hasDrums && li >= 1, li >= 2, true, hasPad && li >= 1, hasArp && li >= 1, hasSpark && li >= 3)
+                } else {
+                    booleanArrayOf(hasDrums, true, true, hasPad && li >= 2, hasArp && li >= 1, hasSpark && li >= 3)
+                }
+                else -> booleanArrayOf(false, rng.nextFloat() < 0.5f, true, hasPad, false, hasSpark)
+            }
+            val ck = if (rng.nextFloat() < 0.7f) compMain else style.comp[rng.nextInt(style.comp.size)]
+            val rhy = style.rhythms[rng.nextInt(style.rhythms.size)]
+            val arpRate = when {
+                style.id == "ambient" -> 4
+                style.struct == 4 -> if (drng.nextFloat() < 0.7f) 1 else 2
+                style.struct == 3 -> intArrayOf(1, 1, 2, 1)[rng.nextInt(4)]
+                else -> intArrayOf(2, 2, 1, 4)[rng.nextInt(4)]
+            }
+            var bright = floatArrayOf(0.55f, 0.8f, 0.85f, 1.0f, 0.9f, 0.5f, 0.9f, 0.9f, 1.05f, 0.45f, 0.8f)[kind]
+            if (kind == 10) bright = minOf(1.0f, 0.65f + 0.1f * li)
+            val dropBar = if (!dOnly && kind <= 4 && act[0] && level >= 1 && b >= 8 && rng.nextFloat() < 0.22f) b - 2 else -1
+            val fill = level >= 1 && rng.nextFloat() < 0.6f
+            val dp = Styles.makeDrums(style, drumSel, if (dOnly && level < 1) 1 else level, rng, spb)
+            val mode = if (dOnly) 1 else when (kind) {
+                7 -> 2
+                8 -> 3
+                9 -> 4
+                else -> 0
+            }
+            val gp: String? = if (style.gatePat.isNotEmpty() && !dOnly &&
+                (kind == 9 || kind == 7 || (kind == 1 && drng.nextBoolean()))
+            ) style.gatePat[rng.nextInt(style.gatePat.size)] else null
+            val gateArp = if (gp != null) act.copyOf().also { it[4] = false } else act
+            val nm = if (dOnly && kind != 6) names[kind] + "（ドラムだけ）" else names[kind]
+            list.add(
+                Section(
+                    nm, kind, bar, b, rp, sTonic, Theory.useFlats(sTonic, minor), shift, gateArp, level, dp,
+                    bpPick1, bpPick2, ck, rhy, arpRate, bright, dropBar, fill,
+                    mode, gp, dOnly && style.electronic, li
+                )
+            )
+            bar += b
+        }
+        sections = list
+        totalBars = bar
+    }
+
+    /** ドラムだけの短い曲：パターンやフィルターを変えながら 45〜90 秒くらい続く */
+    private fun buildDrumTrack(pA: Prog, barSec: Float) {
+        val targetSec = 45f + 45f * drng.nextFloat()
+        var bars = ((targetSec / barSec) / 4f).roundToInt() * 4
+        if (bars < 16) bars = 16
+        val list = ArrayList<Section>()
+        val sel = drumSel.copyOf()
+        val levelCycle = intArrayOf(0, 1, 2, 1, 2, 2, 1, 0)
+        val brightCycle = floatArrayOf(0.5f, 0.8f, 1.0f, 0.65f, 1.05f, 0.9f, 0.7f, 0.5f)
+        val bp = BassPats.pats[if (waltz) BassK.WALTZ else bassKind]
+        var bar = 0
+        var k = 0
+        while (bar < bars) {
+            var b = if (drng.nextBoolean()) 8 else 4
+            if (bar + b > bars) b = bars - bar
+            if (b <= 0) break
+            val level = levelCycle[k % levelCycle.size]
+            if (k > 0) {
+                // 楽器ごとに、ときどきパターンを入れ替える
+                for (inst in 0 until Dr.COUNT) if (drng.nextFloat() < 0.35f) sel[inst] = drng.nextInt(1000)
+            }
+            val dp = Styles.makeDrums(style, sel, level, drng, spb)
+            val rp = Theory.resolve(pA, tonic, spb)
+            list.add(
+                Section(
+                    "ドラムだけ", 11, bar, b, rp, tonic, Theory.useFlats(tonic, pA.minor), 0,
+                    booleanArrayOf(true, false, false, false, false, false), level, dp,
+                    bp[0], bp[0], compMain, style.rhythms[0], 2, brightCycle[k % brightCycle.size],
+                    if (level >= 1 && b >= 8 && drng.nextFloat() < 0.3f) b - 2 else -1,
+                    true, 1, null, style.electronic && drng.nextFloat() < 0.5f, 0
+                )
+            )
+            bar += b
+            k++
+        }
+        minor = pA.minor
+        sections = list
+        totalBars = bar
     }
 
     fun barStart(bar: Int): Int = (bar * barSamples).toInt()
@@ -302,11 +585,16 @@ class SongPlan(val seed: Long) {
     }
 
     companion object {
-        /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 4 ビット＝ジャンル） */
+        /** いま新しく作る曲の版 */
+        const val CURRENT_VER = 2
+
+        /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {
             return ((rnd.nextLong() ushr 12) shl 8) or (genre.toLong() shl 2) or lengthClass.toLong()
         }
 
-        fun genreOf(seed: Long): Int = ((seed shr 2) and 15L).toInt() % Styles.all.size
+        fun genreOf(seed: Long, ver: Int): Int =
+            if (ver <= 1) ((seed shr 2) and 15L).toInt() % Styles.V1_COUNT
+            else ((seed shr 2) and 31L).toInt() % Styles.all.size
     }
 }

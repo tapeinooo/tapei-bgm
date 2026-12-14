@@ -35,6 +35,7 @@ class PlayerService : Service() {
         const val ACTION_STOP = "app.tapeibgm.STOP"
         const val ACTION_PLAY_SEED = "app.tapeibgm.PLAY_SEED"
         const val EXTRA_SEED = "seed"
+        const val EXTRA_VER = "ver"
         private const val CHANNEL = "play"
         private const val NOTIF_ID = 1
     }
@@ -99,7 +100,7 @@ class PlayerService : Service() {
             }
             ACTION_PLAY_SEED -> {
                 ensureForeground()
-                Engine.playSeed(intent?.getLongExtra(EXTRA_SEED, 0L) ?: 0L)
+                Engine.playSeed(intent?.getLongExtra(EXTRA_SEED, 0L) ?: 0L, intent?.getIntExtra(EXTRA_VER, 1) ?: 1)
             }
             ACTION_PAUSE -> Engine.pause()
             ACTION_TOGGLE -> {
@@ -144,7 +145,7 @@ class PlayerService : Service() {
 
     private fun onState(np: NowPlaying) {
         if (!commandSeen) return
-        val key = "${np.playing}|${np.title}|${np.genre}|${np.keyName}|${np.bpm}"
+        val key = "${np.playing}|${np.title}|${np.genre}|${np.keyName}|${np.bpm}|${np.drumsOnly}"
         if (key == lastKey) return
         lastKey = key
         val s = session
@@ -152,7 +153,7 @@ class PlayerService : Service() {
             s.setMetadata(
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, np.title)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "${np.genre} · ${np.keyName} · ${np.bpm}BPM")
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, subLine(np))
                     .build()
             )
             val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
@@ -185,6 +186,12 @@ class PlayerService : Service() {
         }
     }
 
+    /** 通知・メタデータの 2 行目。ドラムだけの間はそう書く */
+    private fun subLine(np: NowPlaying): String {
+        val base = "${np.genre} · ${np.keyName} · ${np.bpm}BPM"
+        return if (np.drumsOnly && np.keyName != "ドラムだけ") "$base · ドラムだけ" else base
+    }
+
     private fun notifyNow(np: NowPlaying) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_ID, buildNotification(np))
@@ -215,7 +222,7 @@ class PlayerService : Service() {
         val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1)
         val tok = session?.sessionToken
         if (tok != null) style.setMediaSession(tok)
-        val sub = if (np.genre.isEmpty()) "" else "${np.genre} · ${np.keyName} · ${np.bpm}BPM"
+        val sub = if (np.genre.isEmpty()) "" else subLine(np)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(np.title)

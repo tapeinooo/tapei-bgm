@@ -140,4 +140,79 @@ object Generator {
             sb.toString(), "", false, true
         )
     }
+
+    // ---------------------------------------------------------------
+    // v2 以降の生成（v1 の generate は変えないこと）
+    // ---------------------------------------------------------------
+
+    private fun pick(rng: Random, vararg opts: String): String = opts[rng.nextInt(opts.size)]
+
+    private fun make2(styleId: String, minor: Boolean, bars: String, kind: String, desc: String): Prog =
+        Prog(
+            "gen2", "生成進行（$kind）", "Generated: $kind", "$desc（その場で作った進行）", emptyList(),
+            listOf(styleId), minor, bars, "", false, true
+        )
+
+    /** v2: モード・クロマティックメディアント・ラインクリシェ・ペダルポイント・偽終止・ワンコードなどを混ぜる */
+    fun generate2(rng: Random, minor: Boolean, styleId: String, eight: Boolean): Prog {
+        val minimal = styleId == "mtechno" || styleId == "minimal"
+        val roll = rng.nextFloat()
+        if (minimal && roll < 0.55f) {
+            return if (minor) {
+                make2(styleId, true, pick(rng, "Im9", "Im7 bVIIadd9", "Im11 Im11", "Im7 Im7 IVm7 IVm7"), "ヴァンプ", "1〜2個のコードをくり返して、動きは音色にまかせる")
+            } else {
+                make2(styleId, false, pick(rng, "IM9 IM9", "IM7 IM7 IVM7 IVM7", "IM9 IM9 IVM7sus2 IVM7sus2"), "ヴァンプ", "1〜2個のコードをくり返して、動きは音色にまかせる")
+            }
+        }
+        val pickMode = rng.nextFloat()
+        val body: Prog? = when {
+            pickMode < 0.16f -> if (minor) {
+                make2(
+                    styleId, true,
+                    pick(rng, "Im9 Im9 IV9 IV9", "Im7 bVIIM7 IV7 Im7", "Im7 bIIM7 Im7 bIIM7", "Im7 bVIM7 bVII Im7", "Im7 IV7 bVIIM7 Im7"),
+                    "モード", "ドリアン・フリジアン・エオリアンのいずれかの旋法で作った響き"
+                )
+            } else {
+                make2(
+                    styleId, false,
+                    pick(rng, "I7 I7 bVII bVII", "I IV bVII IV", "IM7 II IM7 II", "IM7 II7 IM7 IVM7#11", "IM9 IVM7#11 IM9 II"),
+                    "モード", "ミクソリディアンやリディアンの旋法で作った響き"
+                )
+            }
+            pickMode < 0.28f -> if (minor) {
+                make2(styleId, true, pick(rng, "Im7 bVIM7 bIIIM7 bVII", "Im9 IVm7 bVIM7 IIIM7", "Im7 bIIIM7 bVIM7 V7sus4,V7b9"), "クロマティックメディアント", "3度ずつ離れたコードに飛んで、景色を変える")
+            } else {
+                make2(styleId, false, pick(rng, "IM7 bIIIM7 IVM7 IM7", "IM9 bVIM9 IVM7 V7sus4,V7", "IM7 IIIM7 bVIM7 V7"), "クロマティックメディアント", "3度ずつ離れたコードに飛んで、景色を変える")
+            }
+            pickMode < 0.40f -> if (minor) {
+                make2(styleId, true, pick(rng, "Im,ImM7 Im7,Im6 IVm7 V7b9", "ImM7 Im7 Im6 IVm7"), "ラインクリシェ", "同じコードのなかの1音が半音ずつ動く")
+            } else {
+                make2(styleId, false, pick(rng, "I,Iaug I6,I7 IVM7 IVm6", "IM7 IM7^VII IIIm7 IVM7"), "ラインクリシェ", "同じコードのなかの1音が半音ずつ動く")
+            }
+            pickMode < 0.52f -> if (minor) {
+                make2(styleId, true, pick(rng, "Im7 bVIM7^I bIIIM7^I IVm7^I", "Im7 bVII^I bVIM7^I Im7"), "ペダルポイント", "ベースを同じ音にとどめて、上のコードだけを動かす")
+            } else {
+                make2(styleId, false, pick(rng, "IM7 IIm7^I IVM7^I IM7", "I^V IIm7^V IVM7^V V7"), "ペダルポイント", "ベースを同じ音にとどめて、上のコードだけを動かす")
+            }
+            pickMode < 0.64f -> if (minor) {
+                make2(styleId, true, pick(rng, "IVm7 V7 bVIM7 bIIIM7", "Im7 IVm7 V7b9 bVIM7"), "偽終止", "Vのあと、Iではなく♭VIへ逸れる")
+            } else {
+                make2(styleId, false, pick(rng, "IIm7 V7 VIm7 IVM7", "IVM7 V7 VIm7 IIm7,V7", "IIm9 V13 bVIM7 IIm7,V7"), "偽終止", "Vのあと、Iではなく別のコードへ逸れる")
+            }
+            else -> null
+        }
+        if (body == null) return generate(rng, minor, styleId, eight).let {
+            Prog(
+                "gen2", it.nameJa, it.nameAlt, it.desc, it.songs, it.genres, it.minor, it.bars, it.uses, false, true
+            )
+        }
+        return if (eight && body.bars.split(" ").size <= 4 && body.bars.split(" ").size > 1) {
+            Prog(
+                body.id, body.nameJa, body.nameAlt, body.desc, body.songs, body.genres, body.minor,
+                body.bars + " " + body.bars, body.uses, false, true
+            )
+        } else {
+            body
+        }
+    }
 }

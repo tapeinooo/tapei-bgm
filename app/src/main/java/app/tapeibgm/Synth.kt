@@ -98,6 +98,15 @@ class Voice {
     var h2d = 0f
     var h3d = 0f
     var drive = 1f
+
+    // スーパーソウ（最大 7 本）
+    val sp = FloatArray(7)
+    val sd = FloatArray(7)
+    var nSaw = 5
+    var wobPh = 0f
+    var wobRate = 0f
+    var wobCents = 0f
+    var wobVol = 0f
 }
 
 /** ピッチのある音を鳴らす部分（ポリフォニー 24） */
@@ -108,6 +117,7 @@ class Synth {
 
     companion object {
         const val NV = 24
+        const val MAX_SAW = 8
         private val ORGAN_RATIO = floatArrayOf(0.5f, 1.5f, 1f, 2f, 3f, 4f)
         private const val TINE_RATIO = 6f
     }
@@ -136,8 +146,28 @@ class Synth {
         return best
     }
 
-    fun note(patch: Int, midi: Int, vel: Float, len: Int, pan: Float, tm: Timbre) {
-        val v = alloc()
+    private fun countSaw(): Int {
+        var n = 0
+        for (v in voices) if (v.stage != 0 && v.type == 6) n++
+        return n
+    }
+
+    /** スーパーソウは重いので、同時に 8 声までにする（超えたら一番小さい音を奪う） */
+    private fun allocSaw(): Voice {
+        if (countSaw() < MAX_SAW) return alloc()
+        var best: Voice? = null
+        var bestEnv = Float.MAX_VALUE
+        for (v in voices) {
+            if (v.stage != 0 && v.type == 6 && v.env < bestEnv) {
+                bestEnv = v.env
+                best = v
+            }
+        }
+        return best ?: alloc()
+    }
+
+    fun note(patch: Int, midi: Int, vel: Float, len: Int, pan: Float, tm: Timbre, t2: Tm2? = null) {
+        val v = if (patch == Patch.SUPERSAW) allocSaw() else alloc()
         val f = Dsp.mtof(midi)
         v.freq = f
         v.vel = vel
@@ -274,6 +304,44 @@ class Synth {
                 v.mDec = Dsp.coef(tm.bellDecay * 0.6f)
                 v.amp = 0.35f
             }
+            Patch.SUPERSAW -> {
+                v.type = 6
+                v.atk = 1f / (0.012f * Dsp.SR)
+                v.dec = Dsp.coef(0.5f)
+                v.sus = 0.75f
+                v.rel = Dsp.coef(0.14f / 7f)
+                val n = if (countSaw() < 4) 7 else 5
+                v.nSaw = n
+                val spread = t2?.spread ?: 20f
+                for (j in 0 until n) {
+                    val off = (j - (n - 1) * 0.5f) / ((n - 1) * 0.5f)
+                    v.sd[j] = Dsp.cents(off * spread)
+                    v.sp[j] = (noise() + 1f) * 0.5f
+                }
+                val cut = t2?.sawCut ?: 3000f
+                v.cutBase = cut * 0.45f
+                v.cutEnv = cut * 1.6f * (0.5f + 0.5f * vel)
+                v.cutFollow = 0f
+                v.fenv = 1f
+                v.fdec = Dsp.coef(0.3f)
+                v.k = 1.25f
+                v.wobPh = 0f
+                v.wobRate = t2?.wobRate ?: 0f
+                v.wobCents = t2?.wobCents ?: 0f
+                v.wobVol = t2?.wobVol ?: 0f
+                v.amp = 0.2f
+            }
+            Patch.MALLET -> {
+                v.type = 4
+                v.atk = 1f / (0.001f * Dsp.SR)
+                v.dec = Dsp.coef(0.4f)
+                v.sus = 0f
+                v.rel = Dsp.coef(0.08f / 7f)
+                v.mRatio = 4f
+                v.mIdx = 0.22f * (0.5f + vel)
+                v.mDec = Dsp.coef(0.09f)
+                v.amp = 0.5f
+            }
             else -> { // SUBBASS
                 v.type = 5
                 v.bus = 1
@@ -305,6 +373,7 @@ class Synth {
                 2 -> pluck(v, oL, oR, a, b)
                 3 -> organ(v, oL, oR, a, b)
                 4 -> ep(v, oL, oR, a, b, true)
+                6 -> supersaw(v, oL, oR, a, b)
                 else -> bass(v, oL, oR, a, b)
             }
         }
@@ -453,6 +522,63 @@ class Synth {
         v.p1 = p1
         v.p2 = p2
         v.p3 = p3
+        v.lp = lp
+        v.bp = bp
+        v.fenv = fenv
+    }
+
+    /** スーパーソウ（detune した 5〜7 本ののこぎり波 × ローパス。ウォブルつき） */
+    private fun supersaw(v: Voice, oL: FloatArray, oR: FloatArray, a: Int, b: Int) {
+        val n = v.nSaw
+        val ph = v.sp
+        val sd = v.sd
+        val d0 = v.freq / Dsp.SR
+        var lp = v.lp
+        var bp = v.bp
+        var fenv = v.fenv
+        val fdec = v.fdec
+        val k = v.k
+        val g = v.amp * (0.5f + 0.5f * v.vel) * (1.4f / n)
+        val gl = v.gl * g
+        val gr = v.gr * g
+        var wp = v.wobPh
+        val wd = v.wobRate / Dsp.SR
+        val wc = v.wobCents * 0.000578f
+        val wv = v.wobVol
+        val wob = wc > 0f
+        for (i in a until b) {
+            val e = envBuf[i]
+            var mod = 1f
+            var vm = 1f
+            if (wob) {
+                val w = Dsp.sinT(wp)
+                mod = 1f + w * wc
+                vm = 1f - wv * (0.5f - 0.5f * w)
+                wp += wd
+                if (wp >= 1f) wp -= 1f
+            }
+            val dd = d0 * mod
+            var s = 0f
+            for (j in 0 until n) {
+                val p = ph[j]
+                s += 2f * p - 1f
+                var np = p + dd * sd[j]
+                if (np >= 1f) np -= 1f
+                ph[j] = np
+            }
+            var fc = v.cutBase + v.cutEnv * fenv
+            if (fc < 60f) fc = 60f
+            if (fc > 5500f) fc = 5500f
+            val f = 2f * Dsp.sinT(fc * (0.5f / Dsp.SR))
+            val hp = s - lp - k * bp
+            bp += f * hp
+            lp += f * bp
+            val o = lp * e * vm
+            oL[i] += o * gl
+            oR[i] += o * gr
+            fenv *= fdec
+        }
+        v.wobPh = wp
         v.lp = lp
         v.bp = bp
         v.fenv = fenv
