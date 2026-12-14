@@ -41,6 +41,7 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     var progress by remember { mutableStateOf<Float?>(null) }
     var message by remember { mutableStateOf("") }
     val rel = r ?: return
+    androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = DotGothicFont)) {
     Column(
         modifier
             .fillMaxWidth()
@@ -52,32 +53,39 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val p = progress
             Text(
-                if (p != null) "DOWNLOADING ${(p * 100).toInt()}%" else "NEW VERSION ${rel.tag}",
-                color = Pal.Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f)
+                if (p != null) "ダウンロード中 ${(p * 100).toInt()}%" else "新しい版 ${rel.tag}",
+                color = Pal.Amber, fontSize = 13.sp, fontFamily = DotGothicFont, maxLines = 1, modifier = Modifier.weight(1f)
             )
             if (p == null) {
-                PxChip("UPDATE", true, Pal.Amber, small = true) {
+                PxChip("更新する", true, Pal.Amber, small = true) {
                     scope.launch {
                         progress = 0f
                         message = ""
                         try {
                             val f = withContext(Dispatchers.IO) { Updater.download(context, rel) { progress = it } }
-                            if (!Updater.install(context, f)) message = "ALLOW INSTALL, THEN TAP UPDATE AGAIN"
+                            if (!Updater.install(context, f)) message = "「この提供元のアプリを許可」をオンにして、もう一度「更新する」を押してください"
                         } catch (e: Exception) {
-                            message = "FAILED: ${e.message}".take(80)
+                            message = "失敗しました：${e.message}".take(80)
                         }
                         progress = null
                     }
                 }
             }
         }
+        if (rel.notes.isNotBlank()) {
+            Text(
+                rel.notes.trim(), color = Pal.Text, fontSize = 11.sp, fontFamily = DotGothicFont,
+                lineHeight = 15.sp, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
         val p2 = progress
         if (p2 != null) PxBar(p2, Pal.Amber)
-        if (message.isNotEmpty()) Text(message, color = Pal.Muted, fontSize = 8.sp)
+        if (message.isNotEmpty()) Text(message, color = Pal.Muted, fontSize = 10.sp, fontFamily = DotGothicFont)
     }
 }
+}
 
-/** 設定のいちばん上：今の版と更新の確認（日本語・DotGothic16。ホームの UpdateBanner は英語のまま） */
+/** 設定のいちばん上：今の版と更新の確認（日本語・DotGothic16。ホームの UpdateBanner も日本語で変更内容を出す） */
 @Composable
 fun UpdateSection() {
     val context = LocalContext.current
