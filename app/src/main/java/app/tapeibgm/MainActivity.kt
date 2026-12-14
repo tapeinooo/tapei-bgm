@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
         Engine.prepare()
         setContent {
             MaterialTheme(
+                typography = pixelTypography(),
                 colorScheme = darkColorScheme(
                     primary = Pal.Mint,
                     onPrimary = Pal.Bg,
@@ -49,7 +53,9 @@ class MainActivity : ComponentActivity() {
                     onSurfaceVariant = Pal.Muted
                 )
             ) {
-                Root()
+                ProvideTextStyle(TextStyle(fontFamily = PixelFont, letterSpacing = 0.sp)) {
+                    Root()
+                }
             }
         }
     }

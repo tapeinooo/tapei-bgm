@@ -7,6 +7,34 @@ import kotlin.math.pow
 
 /** 音の名前（好みの要約・AI への説明に使う） */
 object Names10 {
+    /** 画面用の英語の名前（ピクセルフォントで出す） */
+    fun en(key: String): String {
+        if (key.length < 2) return key
+        val n = key.substring(1).toIntOrNull() ?: -1
+        return when (key[0]) {
+            'K' -> "KICK " + (Fl10.kickEn.getOrNull(n) ?: "?")
+            'B' -> "BASS " + (Fl10.bassEn.getOrNull(n) ?: "?")
+            'S' -> "STAB " + (Fl10.stabEn.getOrNull(n) ?: "?")
+            'P' -> Fl10.kindEn.getOrNull(n) ?: "?"
+            'N' -> "FX " + (Fl10.netaEn.getOrNull(n) ?: "?")
+            'U' -> "PULSE"
+            'R' -> "MOOD " + (Req10.en.getOrNull(n) ?: "?")
+            'F' -> "FLAVOUR " + (PixText.flavour.getOrNull(n) ?: "?")
+            'T' -> when (n) {
+                0 -> "SLOW TEMPO"
+                1 -> "MID-LOW TEMPO"
+                2 -> "MID-HIGH TEMPO"
+                else -> "FAST TEMPO"
+            }
+            'D' -> when (n) {
+                0 -> "SPARSE"
+                1 -> "NORMAL DENSITY"
+                else -> "BUSY"
+            }
+            else -> key
+        }
+    }
+
     fun ja(key: String): String {
         if (key.length < 2) return key
         val n = key.substring(1).toIntOrNull() ?: -1
@@ -43,7 +71,7 @@ class RateSnap(val keys: List<String>, val flavW: FloatArray, val bpmBand: Int, 
  * 点は聞いた時間でゆっくり薄れる（半減期は聞いた時間で約 18 時間＝数日ぶん）。倍率は 0.35〜2.5 倍に収め、0 にはしない。
  */
 object Learn {
-    class Rec(val id: Int, val kind: String, val target: String, val label: String, val sign: Int, val lm: Float, val d: HashMap<String, Float>, val mode: Int = 0)
+    class Rec(val id: Int, val kind: String, val target: String, val label: String, val sign: Int, val lm: Float, val d: HashMap<String, Float>, val mode: Int = 0, val combo: String = "")
 
     class Mark(val target: String, val rid: Int)
 
@@ -58,6 +86,30 @@ object Learn {
 
     /** v11：いま使っているリクエスト（1〜5。0=なし）。評価に添え、同じリクエストの評価を強く効かせる */
     @Volatile var curMode = 0
+
+    /** いまの組み合わせ（鳴っている層のデザイン・味・ムード）。全体への 👍👎 はこの組み合わせに対するもの */
+    @Volatile var curCombo = ""
+
+    fun comboOf(np: NowPlaying): String {
+        val ks = ArrayList<String>()
+        for (l in np.lanes) if (l.on) ks.add(l.key)
+        ks.sort()
+        var d = -1
+        var m = 0.3f
+        for (i in np.flavW.indices) if (np.flavW[i] > m) {
+            m = np.flavW[i]
+            d = i
+        }
+        return ks.joinToString(",") + "|F" + d + "|M" + np.reqEff
+    }
+
+    /** 組み合わせが変わったら全体の目印を空に戻す（記録は残る）。変わったら true */
+    fun setCombo(c: String): Boolean {
+        if (c == curCombo) return false
+        curCombo = c
+        rev.value = rev.value + 1
+        return true
+    }
 
     /** 画面が見るための変化の印と、直前の評価（「元に戻す」を出す） */
     val rev = MutableStateFlow(0)
@@ -168,7 +220,7 @@ object Learn {
         ensure()
         val id = nextId++
         if (curMode > 0) d["R$curMode"] = (d["R$curMode"] ?: 0f) + sign * 0.3f
-        recs.add(Rec(id, kind, target, label, sign, listenMin, d, curMode))
+        recs.add(Rec(id, kind, target, label, sign, listenMin, d, curMode, curCombo))
         while (recs.size > 300) recs.removeAt(0)
         save()
         rev.value = rev.value + 1
@@ -191,7 +243,7 @@ object Learn {
         ensure()
         for (i in recs.indices.reversed()) {
             val r = recs[i]
-            if (r.kind == "all" && r.lm > lastSkipLm && listenMin - r.lm < 5f) return r.sign
+            if (r.kind == "all" && r.lm > lastSkipLm && listenMin - r.lm < 5f && (r.combo.isEmpty() || r.combo == curCombo)) return r.sign
         }
         return 0
     }
@@ -322,6 +374,46 @@ object Learn {
         val sorted = m.entries.sortedByDescending { it.value }
         val likes = sorted.filter { it.value > 0.3f }.take(4).map { Names10.ja(it.key) }
         val dis = sorted.reversed().filter { it.value < -0.3f }.take(4).map { Names10.ja(it.key) }
+        return Pair(likes, dis)
+    }
+
+    class PoolItem(val key: String, val score: Float, val likes: Int, val dislikes: Int, val rated: Boolean)
+
+    /** 好き・苦手の音のデザインの一覧（強い順）。試し聴きと評価のやり直しに使う */
+    @Synchronized
+    fun pool(): List<PoolItem> {
+        ensure()
+        val sc = scores()
+        val out = ArrayList<PoolItem>()
+        for ((k, v) in sc) {
+            if (k.length < 2 || "KBSPNU".indexOf(k[0]) < 0) continue
+            if (kotlin.math.abs(v) < 0.1f) continue
+            var l = 0
+            var d = 0
+            var rated = false
+            for (r in recs) {
+                val x = r.d[k] ?: continue
+                if (x > 0f) l++ else if (x < 0f) d++
+                if (r.kind == "lane" && r.target == k) rated = true
+            }
+            out.add(PoolItem(k, v, l, d, rated))
+        }
+        return out.sortedByDescending { kotlin.math.abs(it.score) }
+    }
+
+    /** その音への直接の評価の番号（なければ 0） */
+    @Synchronized
+    fun laneRecId(key: String): Int {
+        ensure()
+        return recIdOf("lane", key)
+    }
+
+    /** 画面用：好き・苦手の要約（英語） */
+    fun summaryEn(): Pair<List<String>, List<String>> {
+        val m = scores()
+        val sorted = m.entries.sortedByDescending { it.value }
+        val likes = sorted.filter { it.value > 0.3f }.take(4).map { Names10.en(it.key) }
+        val dis = sorted.reversed().filter { it.value < -0.3f }.take(4).map { Names10.en(it.key) }
         return Pair(likes, dis)
     }
 

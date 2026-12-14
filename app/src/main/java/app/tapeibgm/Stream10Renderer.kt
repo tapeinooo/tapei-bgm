@@ -671,6 +671,9 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
     fun aiIntent(): String = plan.aiIntent
 
     /** 苦手にした音を、すぐ少し小さくする（次のフレーズの区切りで入れ替わる） */
+    /** 試し聴き用：いまのキーの主音 */
+    fun previewTonic(): Int = plan.tonic
+
     fun duck(slot: Int, g: Float) {
         if (slot in 0 until 24) slotGain[slot] = g
     }
@@ -856,6 +859,90 @@ class Stream10Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
             }
             oL[i] = yl * g
             oR[i] = yr * g
+        }
+        pos = end
+    }
+}
+
+/**
+ * 試し聴き用の小さな再生機。流れとは別の声（Kick10 など）を持ち、あらかじめ作った演奏データを鳴らすだけ。
+ * 音を作る計算は流れと同じ声のコード。render では新しいものを作らない。
+ */
+class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
+    private val kick = Kick10()
+    private val bass = Bass10()
+    private val percs = Array(8) { Perc10(0x2545F491 + it * 7919) }
+    private val stab = Stab10()
+    private val neta = Neta10()
+    private val kb = FloatArray(Dsp.MAXB)
+    private val bb = FloatArray(Dsp.MAXB)
+    private val hl = FloatArray(Dsp.MAXB)
+    private val hr = FloatArray(Dsp.MAXB)
+    private val st = FloatArray(Dsp.MAXB)
+    private var pos = 0
+    private var head = 0
+    private var pRound = 0
+
+    val done: Boolean get() = pos >= total + 22050
+
+    private fun percHit(e: Ev10) {
+        var pick = -1
+        for (k in percs.indices) {
+            if (!percs[k].on) {
+                pick = k
+                break
+            }
+        }
+        if (pick < 0) {
+            pick = pRound
+            pRound = (pRound + 1) % percs.size
+        }
+        percs[pick].hit(e)
+    }
+
+    private fun voices(a: Int, b: Int) {
+        kick.render(kb, a, b)
+        bass.render(bb, a, b)
+        for (p in percs) p.render(hl, hr, a, b)
+        stab.render(hl, hr, st, a, b)
+        neta.render(hl, hr, a, b)
+    }
+
+    fun render(oL: FloatArray, oR: FloatArray, n: Int) {
+        kb.fill(0f, 0, n)
+        bb.fill(0f, 0, n)
+        hl.fill(0f, 0, n)
+        hr.fill(0f, 0, n)
+        st.fill(0f, 0, n)
+        val end = pos + n
+        var cursor = 0
+        while (head < evs.size && evs[head].t < end) {
+            val e = evs[head]
+            head++
+            var off = e.t - pos
+            if (off < 0) off = 0
+            if (off > n) off = n
+            if (off > cursor) {
+                voices(cursor, off)
+                cursor = off
+            }
+            when (e.kind) {
+                Ev10.KICK -> kick.hit(e)
+                Ev10.BASS -> bass.hit(e)
+                Ev10.STAB -> stab.hit(e)
+                Ev10.NETA -> neta.hit(e)
+                else -> percHit(e)
+            }
+        }
+        if (cursor < n) voices(cursor, n)
+        for (i in 0 until n) {
+            val lo = kb[i] + bb[i]
+            var l = lo + hl[i] * 0.9f + st[i] * 0.2f
+            var r = lo + hr[i] * 0.9f + st[i] * 0.2f
+            l = l / (1f + 0.25f * abs(l))
+            r = r / (1f + 0.25f * abs(r))
+            oL[i] = l
+            oR[i] = r
         }
         pos = end
     }

@@ -61,13 +61,13 @@ object Updater {
         val r = latest()
         if (r != null && isNewer(r.tag.removePrefix("v"), BuildConfig.VERSION_NAME)) {
             available.value = r
-            "新しい版 ${r.tag} があります"
+            "NEW VERSION ${r.tag}"
         } else {
             available.value = null
-            "最新です（${BuildConfig.VERSION_NAME}）"
+            "UP TO DATE (v${BuildConfig.VERSION_NAME})"
         }
     } catch (e: Exception) {
-        "確認できませんでした: ${e.message?.take(100)}"
+        "CHECK FAILED: ${e.message?.take(100)}"
     }
 
     fun download(context: Context, r: Release, onProgress: (Float) -> Unit): File {
@@ -91,7 +91,7 @@ object Updater {
                 hops++
                 continue
             }
-            if (code !in 200..299) throw java.io.IOException("ダウンロードできません（$code）")
+            if (code !in 200..299) throw java.io.IOException("DOWNLOAD FAILED ($code)")
             break
         }
         val total = c.contentLengthLong

@@ -82,6 +82,32 @@ object Engine {
     /** おやすみタイマーの終わる時刻（elapsedRealtime）。0 ならオフ */
     val sleepEnd = MutableStateFlow(0L)
 
+    /** 試し聴き中の音（「K3」など）。なければ空 */
+    val previewKey = MutableStateFlow("")
+    @Volatile private var pv: PreviewPlayer? = null
+    @Volatile private var pvTarget = 1f
+
+    /** 設定の「試し聴き」：その音だけを 2 小節鳴らし、流れは小さく下げる。もう一度押すと止まる（流れの乱数・状態には触れない） */
+    fun previewDesign(key: String) {
+        if (previewKey.value == key) {
+            stopPreview()
+            return
+        }
+        if (!running) return
+        val st = _state.value
+        val tonic = live?.previewTonic() ?: 9
+        val built = Preview10.build(key, if (st.bpm > 0) st.bpm else 122, tonic) ?: return
+        pv = PreviewPlayer(built.first, built.second)
+        pvTarget = 0.15f
+        previewKey.value = key
+    }
+
+    fun stopPreview() {
+        pv = null
+        pvTarget = 1f
+        previewKey.value = ""
+    }
+
     @Volatile private var wantPlay = false
     @Volatile private var running = false
     @Volatile private var skipReq = false
@@ -216,6 +242,15 @@ object Engine {
         }
     }
 
+    /** 設定から：層の画面なしで、音のデザインに 👍(+1)・👎(-1)（同じ向きでもう一度＝取り消し） */
+    fun rateKey(key: String, sign: Int) {
+        val c = live
+        val (removed, added) = Learn.toggleLane(key, Names10.ja(key), sign)
+        if (c == null) return
+        if (removed != 0) c.removeRating(removed)
+        pushBias(c, added, if (added != 0 && sign < 0) arrayListOf(key) else null)
+    }
+
     /** いまの全体への 👍(+1)・👎(-1) */
     fun rateAll(sign: Int) {
         val c = live
@@ -223,7 +258,7 @@ object Engine {
         if (c == null) return
         if (removed != 0) c.removeRating(removed)
         pushBias(c, added, null)
-        if (added != 0) AiDj.request(_state.value, c)
+        if (added != 0) AiDj.request(_state.value, c, true)
     }
 
     /** 「元に戻す」・最近の評価の ✕：評価を取り消し、お気に入りのログからも外す */
@@ -425,6 +460,9 @@ object Engine {
             val aR = FloatArray(B)
             val bL = FloatArray(B)
             val bR = FloatArray(B)
+            val pL = FloatArray(B)
+            val pR = FloatArray(B)
+            var pvMul = 1f
             val pcm = ShortArray(B * 2)
             var cur: Source? = null
             var nxt: Source? = null
@@ -537,6 +575,15 @@ object Engine {
                     pause()
                 }
 
+                val pp = pv
+                if (pp != null) {
+                    pp.render(pL, pR, B)
+                    if (pp.done && pv === pp) {
+                        pv = null
+                        pvTarget = 1f
+                        previewKey.value = ""
+                    }
+                }
                 val target = if (wantPlay) 1f else 0f
                 for (i in 0 until B) {
                     var d = target - gain
@@ -545,9 +592,11 @@ object Engine {
                     gain += d
                     duckGain += (duckTarget - duckGain) * 0.0005f
                     volCur += (volume - volCur) * 0.002f
-                    val gg = gain * duckGain * volCur * 0.9f
-                    val l = softClip(aL[i] * gg)
-                    val r = softClip(aR[i] * gg)
+                    pvMul += (pvTarget - pvMul) * 0.0008f
+                    val gg = gain * duckGain * volCur * 0.9f * pvMul
+                    val pg = if (pp != null) volCur * 0.9f else 0f
+                    val l = softClip(aL[i] * gg + pL[i] * pg)
+                    val r = softClip(aR[i] * gg + pR[i] * pg)
                     var vl = (l * 32767f).toInt()
                     var vr = (r * 32767f).toInt()
                     if (vl > 32767) vl = 32767

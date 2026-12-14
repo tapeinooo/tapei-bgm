@@ -18,6 +18,7 @@ object Req10 {
     const val SIZE = 16
 
     val names = arrayOf("おまかせ", "集中", "ノリ", "チル", "ディープ", "おやすみ")
+    val en = arrayOf("AUTO", "FOCUS", "GROOVE", "CHILL", "DEEP", "SLEEP")
     val icons = arrayOf("🎲", "🎯", "🔥", "🌿", "🌑", "🌙")
     val ids = arrayOf("auto", "focus", "groove", "chill", "deep", "sleep")
 

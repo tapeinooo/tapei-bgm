@@ -47,6 +47,16 @@ object Prefs {
         get() = p().getString("ai_model", "gemini-2.5-flash-lite") ?: "gemini-2.5-flash-lite"
         set(v) = p().edit().putString("ai_model", v).apply()
 
+    /** 設定で最後に開いたタブ */
+    var settingsTab: Int
+        get() = p().getInt("settings_tab", 0)
+        set(v) = p().edit().putInt("settings_tab", v).apply()
+
+    /** ホーム画面のダッシュボードを開いているか */
+    var dashOpen: Boolean
+        get() = p().getBoolean("dash_open", false)
+        set(v) = p().edit().putBoolean("dash_open", v).apply()
+
     // ---- お気に入り ----
     fun favorites(): List<Fav> {
         val s = p().getString("favs", null) ?: return emptyList()

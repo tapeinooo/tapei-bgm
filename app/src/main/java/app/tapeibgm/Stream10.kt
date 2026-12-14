@@ -1991,3 +1991,147 @@ object Stream10 {
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }
 }
+
+/**
+ * 設定の「試し聴き」用：ひとつの音のデザインを、いまのテンポ・キーで 2 小節だけ鳴らす演奏データを作る。
+ * 流れの乱数・状態（Plan10）には触れない（お気に入りの再生は変わらない）。
+ */
+object Preview10 {
+    private val LV = floatArrayOf(0.17f, 0.16f, 0.11f, 0.15f, 0.30f, 0.22f, 0.12f, 0.12f, 0.08f, 0.28f, 0.26f, 0.22f, 0.07f, 0.14f)
+
+    private fun steps(s: String): IntArray = IntArray(16) {
+        when (if (it < s.length) s[it] else '.') {
+            'X' -> 112
+            'x' -> 82
+            'g' -> 46
+            else -> 0
+        }
+    }
+
+    /** key は「K3」「B2」「S1」「P0」「U0」「N2」のかたち。作れなければ null。返すのは（演奏データ, 長さのサンプル数） */
+    fun build(key: String, bpm: Int, tonic: Int): Pair<List<Ev10>, Int>? {
+        if (key.length < 2) return null
+        val n = key.substring(1).toIntOrNull() ?: return null
+        val bs = 240.0 / bpm.coerceIn(60, 200) * Dsp.SRD
+        val step = bs / 16.0
+        val total = (bs * 2).toInt()
+        val out = ArrayList<Ev10>()
+        val pc = (((tonic - 4) % 12) + 12) % 12
+        when (key[0]) {
+            'K' -> {
+                if (n !in Fl10.kickF0.indices) return null
+                val kp = floatArrayOf(
+                    Fl10.kickF0[n], mf8(28 + pc) + Fl10.kickF1[n], Fl10.kickDec[n], Fl10.kickTau[n], Fl10.kickClk[n],
+                    if (Fl10.kickDrv[n] > 0.8f) 0.8f else Fl10.kickDrv[n]
+                )
+                for (b in 0 until 2) for (q in 0 until 4) {
+                    out.add(Ev10((bs * b + q * 4 * step).toInt(), Ev10.KICK, 0, 0.9f, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
+                }
+            }
+            'B' -> {
+                if (n !in Pat10.BASS.indices) return null
+                val pat = Pat10.BASS[n][0]
+                val bm = 40 + (((tonic - 4) % 12) + 12) % 12
+                for (b in 0 until 2) for (s in 0 until 16) {
+                    val c = if (s < pat.length) pat[s] else '.'
+                    if (c == '.') continue
+                    val v = if (c == 's') 62 else 100
+                    val nt = when (c) {
+                        'f' -> 7
+                        'o' -> 12
+                        'b' -> 10
+                        else -> 0
+                    }
+                    val len = (step * Fl10.bLen[n] * 0.9).toInt()
+                    out.add(
+                        Ev10(
+                            (bs * b + s * step).toInt(), Ev10.BASS, Fl10.bTy[n], v / 127f * 0.9f, 0f, mf8(bm + nt), Fl10.bAd[n],
+                            Fl10.bTop[n], Fl10.bCd[n], Fl10.bLo[n], 0.55f, len, null
+                        )
+                    )
+                }
+            }
+            'S' -> {
+                if (n !in Fl10.sIv.indices) return null
+                val iv = Fl10.sIv[n]
+                val ch = IntArray(iv.size)
+                for (k in iv.indices) {
+                    var m = 48 + tonic + 12 + iv[k]
+                    while (m > 74) m -= 12
+                    ch[k] = m
+                }
+                for (b in 0 until 2) for (s in intArrayOf(0, 6, 10)) {
+                    out.add(
+                        Ev10(
+                            (bs * b + s * step).toInt(), Ev10.STAB, Fl10.sTy[n], 0.8f * Fl10.sLv[n], 0f, Fl10.sTop[n], Fl10.sDec[n],
+                            Fl10.sFd[n], Fl10.sQ[n], 300f, 0f, 0, ch
+                        )
+                    )
+                }
+            }
+            'U' -> {
+                for (b in 0 until 2) for (s in intArrayOf(0, 4, 8, 12)) {
+                    out.add(Ev10((bs * b + s * step).toInt(), Ev10.STAB, 2, 0.55f, 0f, 1500f, 0.2f, 0.09f, 0.4f, 300f, 0f, 0, intArrayOf(60 + tonic % 12)))
+                }
+            }
+            'N' -> {
+                for (b in 0 until 2) {
+                    out.add(Ev10((bs * b).toInt(), Ev10.NETA, n, 0.3f, 0f, mf8(40 + pc + 12 + (if (n == 0) 0 else 7)), 1f, 0f, 0f, 0f, 0f, (step * 8).toInt(), null))
+                }
+            }
+            'P' -> {
+                if (n !in Pat10.P.indices) return null
+                val v = steps(Pat10.P[n][0])
+                val tb = 53 + (((tonic - 5) % 12) + 12) % 12
+                for (b in 0 until 2) for (s in 0 until 16) {
+                    if (v[s] == 0) continue
+                    val soft = Fl10.isClk(n)
+                    val vel = v[s] / 127f * LV[n] * (if (soft) 0.8f else 1f)
+                    var x1 = 0f
+                    var x2 = 0.05f
+                    when (n) {
+                        0 -> x2 = 0.028f
+                        1 -> x2 = 0.17f
+                        2 -> {
+                            x1 = 820f + (1900f - 1400f) * 0.6f
+                            x2 = 0.014f
+                        }
+                        3 -> x2 = 0.05f
+                        4 -> {
+                            x1 = mf8(tb + (if (s % 8 == 0) 0 else 7))
+                            x2 = 0.11f
+                        }
+                        5 -> x2 = 0.09f
+                        6 -> {
+                            x1 = 1900f * 0.45f
+                            x2 = 0.07f
+                        }
+                        7 -> x2 = 0.018f
+                        8 -> {
+                            x1 = mf8(tb + 19)
+                            x2 = 0.07f
+                        }
+                        9 -> {
+                            x1 = mf8(tb + 12 + (if (s % 8 == 0) 0 else 7))
+                            x2 = 0.09f
+                        }
+                        11 -> {
+                            x1 = mf8(tb + 12)
+                            x2 = 0.05f
+                        }
+                        12 -> x2 = 0.012f
+                        13 -> x2 = 0.14f
+                        else -> {
+                            x1 = mf8(tb + 7)
+                            x2 = 0.14f
+                        }
+                    }
+                    out.add(Ev10((bs * b + s * step).toInt(), Ev10.PERC, n, vel, 0f, x1, x2, 0f, 1f, 0f, 0f, 0, null))
+                }
+            }
+            else -> return null
+        }
+        out.sortBy { it.t }
+        return Pair(out, total)
+    }
+}
