@@ -886,6 +886,7 @@ object StreamGen {
 
     /** 再生前の表示用 */
     fun preview(seed: Long, k: Int, mask: Long, ver: Int = 3): NowPlaying {
+        if (ver >= 7) return Stream7.preview(seed, k, mask)
         if (ver >= 6) return Stream6.preview(seed, k, mask)
         val g = stateAt(seed, k, mask, ver)
         val rp = Theory.resolve(g.prog, g.tonic, 16)

@@ -23,7 +23,7 @@ import kotlin.random.Random
 /** 画面とサービスが見る「いま流れているもの」 */
 data class NowPlaying(
     val playing: Boolean = false,
-    val title: String = "たぺいBGM",
+    val title: String = "たぺいのDJ",
     val seed: Long = 0L,
     val ver: Int = 1,
     /** v3 の流れの何区間目か（お気に入りに保存する） */
@@ -225,7 +225,8 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 6) Stream6Renderer(seed, seg, mask)
+        if (ver >= 7) Stream7Renderer(seed, seg, mask)
+        else if (ver >= 6) Stream6Renderer(seed, seg, mask)
         else if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 5) 5 else if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
 
     /** いまの設定で、新しい流れを最初から */

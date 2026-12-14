@@ -342,6 +342,148 @@ class Synth {
                 v.mDec = Dsp.coef(0.09f)
                 v.amp = 0.5f
             }
+            Patch.RHODES -> {
+                // v7：ローズ風。立ち上がりのバーク（ベロシティで強くなる）とティン、そのあとまるくなる
+                v.type = 0
+                v.atk = 1f / (0.002f * Dsp.SR)
+                v.dec = Dsp.coef(1.4f)
+                v.sus = 0f
+                v.rel = Dsp.coef(0.16f / 7f)
+                v.mRatio = 1f
+                v.mIdx = 0.9f + 2.2f * vel * vel
+                v.mDec = Dsp.coef(0.22f)
+                v.tineEnv = 0.05f + 0.2f * vel
+                v.tineDec = Dsp.coef(0.05f)
+                v.amp = 0.5f
+            }
+            Patch.WURLI -> {
+                // v7：ウーリッツァー風。変調比 2 で奇数次の倍音が多く、少しざらつく
+                v.type = 0
+                v.atk = 1f / (0.002f * Dsp.SR)
+                v.dec = Dsp.coef(0.9f)
+                v.sus = 0f
+                v.rel = Dsp.coef(0.12f / 7f)
+                v.mRatio = 2f
+                v.mIdx = 0.7f + 1.5f * vel
+                v.mDec = Dsp.coef(0.3f)
+                v.tineEnv = 0.03f * vel
+                v.tineDec = Dsp.coef(0.04f)
+                v.amp = 0.45f
+            }
+            Patch.FELT -> {
+                // v7：フェルトピアノ。やわらかいハンマーと早い減衰、高域は少なめ
+                v.type = 0
+                v.atk = 1f / (0.004f * Dsp.SR)
+                v.dec = Dsp.coef(0.8f)
+                v.sus = 0f
+                v.rel = Dsp.coef(0.22f / 7f)
+                v.mRatio = 1f
+                v.mIdx = 0.35f + 0.6f * vel
+                v.mDec = Dsp.coef(0.08f)
+                v.tineEnv = 0f
+                v.tineDec = Dsp.coef(0.04f)
+                v.amp = 0.55f
+            }
+            Patch.NYLON, Patch.MUTED -> {
+                // v7：ナイロンギター／ミュートギター（Karplus-Strong。ミュートは明るさ控えめで早く消える）
+                val nyl = patch == Patch.NYLON
+                v.type = 2
+                v.atk = 1f / (0.001f * Dsp.SR)
+                v.dec = 0.99999f
+                v.sus = 1f
+                v.rel = Dsp.coef(if (nyl) 0.08f else 0.02f)
+                v.amp = if (nyl) 0.55f else 0.65f
+                val l = Dsp.SR / f - 0.5f
+                var n = l.toInt()
+                if (n < 4) n = 4
+                if (n > 1022) n = 1022
+                val frac = l - n.toFloat()
+                v.ksLen = n
+                v.apC = (1f - frac) / (1f + frac)
+                val bright = if (nyl) 0.5f else 0.28f
+                var s = 0f
+                for (i in 0 until n) {
+                    s += (noise() - s) * bright
+                    v.ks[i] = s * 1.8f
+                }
+                v.ksIdx = 0
+                v.ksZ = 0f
+                v.apX = 0f
+                v.apY = 0f
+                v.ksDamp = if (nyl) 0.9965f else 0.972f
+            }
+            Patch.DRAWORGAN -> {
+                // v7：やわらかいドローバーオルガン（アタックははっきり、すぐ落ち着く）
+                v.type = 3
+                v.atk = 1f / (0.012f * Dsp.SR)
+                v.dec = Dsp.coef(0.35f)
+                v.sus = 0.7f
+                v.rel = Dsp.coef(0.05f)
+                v.drawW[0] = 0.5f
+                v.drawW[1] = 0.1f
+                v.drawW[2] = 1f
+                v.drawW[3] = 0.55f
+                v.drawW[4] = 0.12f
+                v.drawW[5] = 0.06f
+                for (j in 0 until 6) v.drawP[j] = 0f
+                v.amp = 0.5f / 2.33f
+            }
+            Patch.ROUNDBASS, Patch.FINGERBASS, Patch.SOFTSUB -> {
+                // v7：まるいベース（アップライト風／フィンガー／やわらかいサブ）
+                v.type = 5
+                v.bus = 1
+                v.atk = 1f / (0.004f * Dsp.SR)
+                v.rel = Dsp.coef(0.04f)
+                v.h3d = Dsp.coef(0.1f)
+                v.h3 = 0.05f * (0.5f + vel)
+                v.amp = 0.55f
+                when (patch) {
+                    Patch.ROUNDBASS -> {
+                        v.dec = Dsp.coef(0.3f)
+                        v.sus = 0.4f
+                        v.h2 = 0.25f * (0.5f + vel)
+                        v.h2d = Dsp.coef(0.2f)
+                        v.drive = 1.15f
+                    }
+                    Patch.FINGERBASS -> {
+                        v.dec = Dsp.coef(0.45f)
+                        v.sus = 0.55f
+                        v.h2 = 0.45f * (0.5f + vel)
+                        v.h3 = 0.18f * (0.5f + vel)
+                        v.h2d = Dsp.coef(0.35f)
+                        v.h3d = Dsp.coef(0.2f)
+                        v.drive = 1.5f
+                    }
+                    else -> {
+                        v.atk = 1f / (0.008f * Dsp.SR)
+                        v.dec = Dsp.coef(0.6f)
+                        v.sus = 0.8f
+                        v.h2 = 0.1f * (0.5f + vel)
+                        v.h3 = 0f
+                        v.h2d = Dsp.coef(0.3f)
+                        v.drive = 1f
+                    }
+                }
+            }
+            Patch.SOFTPAD -> {
+                // v7：背景のごく静かなパッド（立ち上がりは 80ms、ふくらませない）
+                v.type = 1
+                v.atk = 1f / (0.08f * Dsp.SR)
+                v.dec = Dsp.coef(1.2f)
+                v.sus = 0.85f
+                v.rel = Dsp.coef(0.25f / 7f)
+                v.nOsc = 2
+                v.r2 = Dsp.cents(5f)
+                v.r3 = 1f
+                v.shape = 0.6f
+                v.cutBase = 900f
+                v.cutEnv = 0f
+                v.cutFollow = 500f
+                v.fenv = 0f
+                v.fdec = 0.999f
+                v.k = 1.1f
+                v.amp = 0.18f
+            }
             else -> { // SUBBASS
                 v.type = 5
                 v.bus = 1

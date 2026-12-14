@@ -49,7 +49,7 @@ fun SectionTitle(text: String) {
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Unit) {
     var favs by remember { mutableStateOf(Prefs.favorites()) }
-    var enabled by remember { mutableStateOf(Prefs.enabledGenres()) }
+    var enabled by remember { mutableStateOf(Prefs.enabledGenres7()) }
     var length by remember { mutableIntStateOf(Prefs.songLength) }
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
@@ -89,21 +89,21 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
 
         Panel {
             SectionTitle("流すジャンル")
-            val rows = Genres6.all.chunked(2)
+            val rows = Genres7.all.chunked(2)
             for (row in rows) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (st in row) {
                         Chip(st.ja, enabled.contains(st.id)) {
                             val on = enabled.contains(st.id)
-                            if (!(on && enabled.count { Genres6.has(it) } <= 1)) {
-                                Prefs.setGenreEnabled(st.id, !on)
-                                enabled = Prefs.enabledGenres()
+                            if (!(on && enabled.count { Genres7.has(it) } <= 1)) {
+                                Prefs.setGenre7Enabled(st.id, !on)
+                                enabled = Prefs.enabledGenres7()
                             }
                         }
                     }
                 }
             }
-            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（おしゃれで落ち着いたジャンルだけを並べています）", color = Pal.Muted, fontSize = 11.sp)
+            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（シンプルなループで、ジャンルの個性はドラムと鍵盤の音で出します）", color = Pal.Muted, fontSize = 11.sp)
         }
 
         Panel {

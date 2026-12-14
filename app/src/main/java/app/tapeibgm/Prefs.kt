@@ -126,8 +126,21 @@ object Prefs {
         return out
     }
 
-    /** 新しい流れ（v6）が使うジャンルの bit 集合（Genres6 の並び順の番号。設定でオンのジャンルのうち v6 のもの） */
-    fun streamMask(): Long = Genres6.maskOf(enabledGenres())
+    /** v7 のジャンル（設定でオンのもの）。保存がなければ全部オン */
+    fun enabledGenres7(): Set<String> {
+        val s = p().getStringSet("genres7", null)
+        if (s == null) return HashSet(Genres7.all.map { it.id })
+        return HashSet(s)
+    }
+
+    fun setGenre7Enabled(id: String, on: Boolean) {
+        val cur = HashSet(enabledGenres7())
+        if (on) cur.add(id) else cur.remove(id)
+        p().edit().putStringSet("genres7", cur).apply()
+    }
+
+    /** 新しい流れ（v7）が使うジャンルの bit 集合（Genres7 の並び順の番号。設定でオンのもの） */
+    fun streamMask(): Long = Genres7.maskOf(enabledGenres7())
 
     /** 曲の長さ 0=短め 1=ふつう 2=長め */
     var songLength: Int

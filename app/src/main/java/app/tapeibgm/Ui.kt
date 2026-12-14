@@ -181,6 +181,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             if (np.genre.isNotEmpty()) Tag(np.genre, Pal.Purple)
             if (np.keyName.isNotEmpty()) Tag(np.keyName, Pal.Purple)
             if (np.bpm > 0) Tag("♩ ${np.bpm}", Pal.Purple)
+            if (np.ver >= 7 && np.morph.startsWith("ミックス中")) Tag("ミックス中", Pal.Mint)
             if (!np.stream && np.sectionName.isNotEmpty()) Tag(np.sectionName, Pal.Mint)
         }
 
@@ -217,7 +218,9 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
         // 変化のようす（v3）／曲の進み具合（昔の曲）
         if (np.stream) {
             val left = np.barsLeft + 1
-            val txt = if (np.ver >= 6) {
+            val txt = if (np.ver >= 7) {
+                "${np.morph}  ·  あと $left 小節で次のトラック"
+            } else if (np.ver >= 6) {
                 if (np.morph.isNotEmpty()) np.morph else "あと $left 小節でつなぎ"
             } else if (np.morph.isNotEmpty()) "変化中  ${np.morph}  ·  あと $left 小節" else "変化中  ·  あと $left 小節で次の変化"
             Text(txt, color = Pal.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

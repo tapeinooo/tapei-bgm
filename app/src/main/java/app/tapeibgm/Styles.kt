@@ -15,6 +15,17 @@ object Patch {
     // v2 で追加
     const val SUPERSAW = 8
     const val MALLET = 9
+    // v7 で追加（立ち上がりのはっきりした鍵盤・ギター・ベース。v1〜v6 では使わない）
+    const val RHODES = 10
+    const val WURLI = 11
+    const val FELT = 12
+    const val NYLON = 13
+    const val MUTED = 14
+    const val DRAWORGAN = 15
+    const val ROUNDBASS = 16
+    const val FINGERBASS = 17
+    const val SOFTSUB = 18
+    const val SOFTPAD = 19
 }
 
 /** ドラムの種類の番号 */
