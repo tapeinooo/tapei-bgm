@@ -587,8 +587,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
-        /** いま新しく流す版。3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
-        const val CURRENT_VER = 3
+        /** いま新しく流す版。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
+        const val CURRENT_VER = 4
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {

@@ -38,6 +38,20 @@ object Mood {
         else -> BRIGHT
     }
 
+    /** v4（おだやかな BGM）で使うジャンル。EDM・トランス・フューチャーベース・ミニマル・ミュージック・シンセウェイヴ・UKガラージは使わない */
+    private val V4_IDS: Set<String> = setOf("lofi", "neosoul", "citypop", "ambient", "house", "mtechno", "bossa", "dnb")
+
+    fun isV4(id: String): Boolean = V4_IDS.contains(id)
+
+    fun v4Styles(): List<Int> {
+        val out = ArrayList<Int>()
+        for (i in Styles.all.indices) if (isV4(Styles.all[i].id)) out.add(i)
+        return out
+    }
+
+    /** ver ごとに流れに使えるジャンルの番号 */
+    fun streamStyles(ver: Int): List<Int> = if (ver >= 4) v4Styles() else v3Styles()
+
     /** v3 の流れに使えるジャンルの番号（Styles.all の位置） */
     fun v3Styles(): List<Int> {
         val out = ArrayList<Int>()

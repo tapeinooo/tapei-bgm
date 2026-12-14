@@ -32,7 +32,7 @@ private class SegCache(val state: SegState) {
 private class BarRec(var t: Int, val cache: SegCache, val barIn: Int, val barSamples: Double)
 
 /** v3 の小節ごとの演奏データ（状態・小節番号・seed だけで決まる） */
-class StreamBarGen(private val seed: Long) {
+class StreamBarGen(private val seed: Long, private val ver: Int = 3) {
     private var prevKeys = IntArray(0)
     private var prevPad = IntArray(0)
     private var prevArp = IntArray(0)
@@ -45,7 +45,8 @@ class StreamBarGen(private val seed: Long) {
         val b = if (seg.on[l]) 1f else 0f
         val a = if (prev == null) b else if (prev.on[l]) 1f else 0f
         if (a == b) return b
-        val fadeBars = if (seg.bars < 4) seg.bars else 4
+        val fb = if (ver >= 4) 8 else 4
+        val fadeBars = if (seg.bars < fb) seg.bars else fb
         var t = (barIn + 0.5f) / fadeBars
         if (t > 1f) t = 1f
         return a + (b - a) * t
@@ -58,6 +59,62 @@ class StreamBarGen(private val seed: Long) {
         Dr.RIM -> -0.15f
         Dr.BRUSH -> if (step % 4 < 2) -0.2f else 0.2f
         else -> 0f
+    }
+
+    /**
+     * v4 の和音の並べ方。音域は lo 以上・上の音 hi 以下（G2〜C5 あたり）に収め、いちばん上の音がなるべく動かない
+     * （前の和音から 2 半音以内）ようにして、メロディに聞こえないようにする
+     */
+    private fun softVoice(pcs: IntArray, prev: IntArray, lo: Int, hi: Int, maxN: Int): IntArray {
+        val p = if (pcs.size > maxN) pcs.copyOf(maxN) else pcs
+        val n = p.size
+        if (n == 0) return IntArray(0)
+        val prevTop = if (prev.isEmpty()) -1 else prev[prev.size - 1]
+        var best: IntArray? = null
+        var bestCost = Float.MAX_VALUE
+        for (rot in 0 until n) {
+            for (shift in -1..1) {
+                val arr = IntArray(n)
+                var cur = lo + (((p[rot] - lo) % 12) + 12) % 12 + 12 * shift
+                arr[0] = cur
+                for (j in 1 until n) {
+                    var m = cur + 1
+                    while (m % 12 != p[(rot + j) % n]) m++
+                    arr[j] = m
+                    cur = m
+                }
+                if (arr[0] < lo || arr[n - 1] > hi) continue
+                var cost = 0f
+                val top = arr[n - 1]
+                if (prevTop >= 0) {
+                    val d = abs(top - prevTop)
+                    cost += d * 3f + (if (d > 2) 8f else 0f)
+                    val k = if (prev.size < n) prev.size else n
+                    for (j in 0 until k) cost += abs(arr[j] - prev[j]).toFloat()
+                } else {
+                    cost += abs(top - (hi - 4)).toFloat()
+                }
+                for (j in 0 until n - 1) {
+                    val gap = arr[j + 1] - arr[j]
+                    if (gap == 1) cost += 5f else if (gap == 2) cost += 1.5f
+                    if (arr[j] < 55 && gap < 4) cost += 6f
+                }
+                if (cost < bestCost) {
+                    bestCost = cost
+                    best = arr
+                }
+            }
+        }
+        if (best != null) return best
+        // どれも収まらなかったときは、範囲に折りたたむ
+        val arr = IntArray(n)
+        for (j in 0 until n) {
+            var m = lo + (((p[j] - lo) % 12) + 12) % 12
+            while (m > hi) m -= 12
+            arr[j] = m
+        }
+        arr.sort()
+        return arr
     }
 
     private fun bassMidi(root: Int): Int = 28 + (((root - 28) % 12) + 12) % 12
@@ -81,14 +138,22 @@ class StreamBarGen(private val seed: Long) {
         val tf: (Int, Float) -> Int = { s, j -> tAt(s, j) }
 
         // ---- ドラム ----
+        val v4 = ver >= 4
         val gD = gainOf(StreamGen.L_DRUM, seg, prev, barIn)
         if (gD > 0.04f) {
             val dg = Styles.all[seg.src[StreamGen.S_DRUM]].drumGain
-            val lv = floatArrayOf(0.75f, 0.9f, 1f)[seg.drumLv] * gD
+            val lv = (if (v4) floatArrayOf(0.6f, 0.72f, 0.72f) else floatArrayOf(0.75f, 0.9f, 1f))[seg.drumLv] * gD
             for (inst in 0 until Dr.COUNT) {
                 val arr = dp.vel[inst]
                 // 暗めにするため、高い音のドラムは控えめ
-                val sc = when (inst) {
+                val sc = if (v4) when (inst) {
+                    Dr.HAT -> 0.45f
+                    Dr.OHAT -> 0.45f
+                    Dr.SHAKER -> 0.5f
+                    Dr.RIM -> 0.6f
+                    Dr.SNARE, Dr.CLAP -> 0.75f
+                    else -> 0.85f
+                } else when (inst) {
                     Dr.HAT -> 0.7f
                     Dr.OHAT -> 0.7f
                     Dr.SHAKER -> 0.8f
@@ -104,7 +169,7 @@ class StreamBarGen(private val seed: Long) {
                 }
             }
             // 区間の終わりに、ときどき小さなフィル（変化の合図）
-            if (barIn == seg.bars - 1 && seg.drumLv >= 1 && rng.nextFloat() < 0.5f) {
+            if (!v4 && barIn == seg.bars - 1 && seg.drumLv >= 1 && rng.nextFloat() < 0.5f) {
                 val inst = if (dp.vel[Dr.SNARE].any { it > 0f }) Dr.SNARE else Dr.RIM
                 for (i in 0 until 4) {
                     out.add(Evt(tAt(12 + i, 2f), 0, inst, 0, (0.3f + 0.15f * i) * dg * gD, 0, 0f))
@@ -144,7 +209,7 @@ class StreamBarGen(private val seed: Long) {
             }
             if (gK > 0.04f) {
                 val pcs = Voicing.toneSet(chord, rootless && bassOn)
-                val vc = Voicing.lead(pcs, prevKeys, 50, 68)
+                val vc = if (v4) softVoice(pcs, prevKeys, 48, 72, 4) else Voicing.lead(pcs, prevKeys, 50, 68)
                 prevKeys = vc
                 val vk = if (keysPatch == Patch.SUPERSAW && vc.size > 4) vc.copyOf(4) else vc
                 keysEvents(seg, vk, s0, ls, ss, gK, keysPatch, keysPan, bc, rng, out, tf)
@@ -152,25 +217,27 @@ class StreamBarGen(private val seed: Long) {
             if (gP > 0.04f) {
                 var pcs = Voicing.toneSet(chord, bassOn)
                 if (pcs.size > 4) pcs = pcs.copyOf(4)
-                val vc = Voicing.lead(pcs, prevPad, 46, 62)
+                val vc = if (v4) softVoice(pcs, prevPad, 45, 67, 4) else Voicing.lead(pcs, prevPad, 46, 62)
                 prevPad = vc
                 for (k in vc.indices) {
                     val pan = if (k % 2 == 0) -0.35f else 0.35f
-                    out.add(Evt(tAt(s0, 4f) + k * 120, 1, padPatch, vc[k], 0.5f * gP, slotSamples + 2000, pan))
+                    out.add(Evt(tAt(s0, 4f) + k * 120, 1, padPatch, vc[k], (if (v4) 0.4f else 0.5f) * gP, slotSamples + 2000, pan))
                 }
             }
             if (gA > 0.04f) {
                 val pcs = Voicing.toneSet(chord, true)
-                val vc = Voicing.lead(pcs, prevArp, 58, 74)
+                val vc = if (v4) softVoice(pcs, prevArp, 52, 69, 3) else Voicing.lead(pcs, prevArp, 58, 74)
                 prevArp = vc
                 val mode = Comp.ARP_UP + (seg.k + barIn / 4) % 3
-                if (Styles.all[seg.src[StreamGen.S_PAD]].id == "minimal") {
+                if (v4) {
+                    arpEvents(arpPatch, Comp.ARP_UP, vc, StreamGen.arpRate(seg), s0, ls, ss, 0.2f * gA, keysPan * 0.5f, rng, out, tf, false)
+                } else if (Styles.all[seg.src[StreamGen.S_PAD]].id == "minimal") {
                     minimalEvents(seg, bc, arpPatch, vc, s0, ls, ss, 1, 0.42f * gA, 0.35f, out, tf)
                 } else {
                     arpEvents(arpPatch, mode, vc, StreamGen.arpRate(seg), s0, ls, ss, 0.5f * gA, keysPan * 0.5f, rng, out, tf)
                 }
             }
-            if (gS > 0.04f && ls >= 8) {
+            if (!v4 && gS > 0.04f && ls >= 8) {
                 val n = rng.nextInt(3)
                 val tones = chord.pcs()
                 for (i in 0 until n) {
@@ -218,7 +285,7 @@ class StreamBarGen(private val seed: Long) {
                 }
                 else -> m = base
             }
-            val vel = (0.8f + 0.2f * rng.nextFloat()) * g
+            val vel = (0.8f + 0.2f * rng.nextFloat()) * g * (if (ver >= 4) 0.85f else 1f)
             out.add(Evt(tAt(s0 + step, 3f), 1, patch, m, vel, (len * ss * 0.92).toInt(), 0f))
         }
     }
@@ -234,7 +301,8 @@ class StreamBarGen(private val seed: Long) {
                 val len = (ls * ss * 0.97).toInt()
                 val t = tAt(s0, 4f)
                 for (k in vc.indices) {
-                    out.add(Evt(t + k * spread, 1, patch, vc[k], (0.5f + 0.1f * rng.nextFloat()) * g, len, pan))
+                    val vv = if (ver >= 4) 0.4f + 0.06f * rng.nextFloat() else 0.5f + 0.1f * rng.nextFloat()
+                    out.add(Evt(t + k * spread, 1, patch, vc[k], vv * g, len, pan))
                 }
             }
             Comp.STAB -> {
@@ -243,6 +311,10 @@ class StreamBarGen(private val seed: Long) {
                 val hits = ArrayList<Int>()
                 for (s in s0 until s0 + ls) if (r[s] != '.') hits.add(s)
                 if (hits.isEmpty() || hits[0] != s0) hits.add(0, s0)
+                if (ver >= 4) {
+                    // v4：1 小節に 2 つまで、やわらかく長めに
+                    while (hits.size > 2) hits.removeAt(hits.size - 1)
+                }
                 for (i in hits.indices) {
                     val s = hits[i]
                     val base = when (r[s]) {
@@ -254,9 +326,10 @@ class StreamBarGen(private val seed: Long) {
                     val nextStep = if (i + 1 < hits.size) hits[i + 1] else s0 + ls
                     var lenSteps = (nextStep - s) * gate
                     if (lenSteps < 1.5f) lenSteps = 1.5f
+                    if (ver >= 4 && lenSteps < 4f) lenSteps = 4f
                     val len = (lenSteps * ss).toInt()
                     val t = tAt(s, 5f)
-                    val vel = base * (0.9f + 0.2f * rng.nextFloat()) * g * 0.92f
+                    val vel = base * (0.9f + 0.2f * rng.nextFloat()) * g * (if (ver >= 4) 0.55f else 0.92f)
                     for (k in vc.indices) {
                         out.add(Evt(t + k * spread, 1, patch, vc[k], vel, len, pan))
                     }
@@ -300,12 +373,12 @@ class StreamBarGen(private val seed: Long) {
 
     private fun arpEvents(
         patch: Int, mode: Int, vc: IntArray, rate: Int, s0: Int, ls: Int, ss: Double, vol: Float, pan: Float,
-        rng: Random, out: ArrayList<Evt>, tAt: (Int, Float) -> Int
+        rng: Random, out: ArrayList<Evt>, tAt: (Int, Float) -> Int, octave: Boolean = true
     ) {
         if (vc.isEmpty()) return
         val arr = ArrayList<Int>()
         for (x in vc) arr.add(x)
-        for (x in vc) if (x + 12 <= 88) arr.add(x + 12)
+        if (octave) for (x in vc) if (x + 12 <= 88) arr.add(x + 12)
         val n = arr.size
         var i = 0
         var s = s0
@@ -316,7 +389,7 @@ class StreamBarGen(private val seed: Long) {
                 else -> i % n
             }
             val accent = if (s % 4 == 0) 1f else 0.8f
-            val len = (rate * ss * 1.8).toInt()
+            val len = (rate * ss * (if (octave) 1.8 else 2.2)).toInt()
             out.add(Evt(tAt(s, 4f), 1, patch, arr[idx], vol * accent * (0.9f + 0.2f * rng.nextFloat()), len, pan))
             i++
             s += rate
@@ -328,13 +401,13 @@ class StreamBarGen(private val seed: Long) {
  * v3：終わりなく少しずつ変わり続ける流れを鳴らす。区間（セグメント）ごとに状態が小さく変わり、
  * 音色（フィルター・リバーブなど）は 1 ブロックごとになめらかに追いかける。区間の切れ目でも音は途切れない。
  */
-class StreamRenderer(val startSeed: Long, startSeg: Int, val mask: Long) : Source {
-    private val seg0: SegState = StreamGen.stateAt(startSeed, startSeg, mask)
-    private val tm = Timbre(Random(startSeed xor 0x3A11L), Styles.all[seg0.style], 0.72f)
-    private val tm2 = Tm2(Random(startSeed xor 0x3A12L), Styles.all[seg0.style], seg0.bpm, 0.6f)
+class StreamRenderer(val startSeed: Long, startSeg: Int, val mask: Long, val ver: Int = 3) : Source {
+    private val seg0: SegState = StreamGen.stateAt(startSeed, startSeg, mask, ver)
+    private val tm = Timbre(Random(startSeed xor 0x3A11L), Styles.all[seg0.style], if (ver >= 4) 0.6f else 0.72f)
+    private val tm2 = Tm2(Random(startSeed xor 0x3A12L), Styles.all[seg0.style], seg0.bpm, if (ver >= 4) 0.5f else 0.6f)
     private val synth = Synth()
     private val drums = DrumKit(tm, 1f, false)
-    private val gen = StreamBarGen(startSeed)
+    private val gen = StreamBarGen(startSeed, ver)
     private val pending = ArrayList<Evt>(256)
     private var head = 0
 
@@ -383,9 +456,9 @@ class StreamRenderer(val startSeed: Long, startSeg: Int, val mask: Long) : Sourc
     private var dcYR = 0f
     private var fadeN = 0
 
-    private val gMusic = 0.45f
-    private val gBass = 0.6f
-    private val gDrum = 0.5f
+    private val gMusic = if (ver >= 4) 0.4f else 0.45f
+    private val gBass = if (ver >= 4) 0.55f else 0.6f
+    private val gDrum = if (ver >= 4) 0.36f else 0.5f
 
     init {
         applyDrumKit(seg0)

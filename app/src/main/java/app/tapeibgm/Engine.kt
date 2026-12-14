@@ -202,7 +202,7 @@ object Engine {
         firstVer = SongPlan.CURRENT_VER
         firstMask = Prefs.streamMask()
         try {
-            _state.value = StreamGen.preview(firstSeed, 0, firstMask)
+            _state.value = StreamGen.preview(firstSeed, 0, firstMask, firstVer)
         } catch (e: Exception) {
             // 表示用なので失敗しても何もしない
         }
@@ -225,10 +225,10 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 3) StreamRenderer(seed, seg, mask) else SongRenderer(SongPlan(seed, ver))
+        if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
 
     /** いまの設定で、新しい流れを最初から */
-    private fun newStream(): Source = StreamRenderer(newStreamSeed(), 0, Prefs.streamMask())
+    private fun newStream(): Source = StreamRenderer(newStreamSeed(), 0, Prefs.streamMask(), SongPlan.CURRENT_VER)
 
     // ---- 操作 ----
     fun play() {

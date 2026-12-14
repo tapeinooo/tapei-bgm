@@ -89,13 +89,13 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
 
         Panel {
             SectionTitle("流すジャンル")
-            val rows = Styles.all.chunked(2)
+            val rows = Styles.all.filter { Mood.isV4(it.id) }.chunked(2)
             for (row in rows) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (st in row) {
                         Chip(st.ja, enabled.contains(st.id)) {
                             val on = enabled.contains(st.id)
-                            if (!(on && enabled.size <= 1)) {
+                            if (!(on && enabled.count { Mood.isV4(it) } <= 1)) {
                                 Prefs.setGenreEnabled(st.id, !on)
                                 enabled = Prefs.enabledGenres()
                             }
@@ -103,7 +103,7 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
                     }
                 }
             }
-            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（明るい系のジャンルは、暗めの流れには使いません）", color = Pal.Muted, fontSize = 11.sp)
+            Text("オフにしたジャンルは、次に ⏭ を押したときや起動したときから流れません（おだやかなジャンルだけを並べています）", color = Pal.Muted, fontSize = 11.sp)
         }
 
         Panel {
