@@ -1,0 +1,398 @@
+package app.tapeibgm
+
+import android.graphics.Paint
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** 画面の色 */
+object Pal {
+    val Bg = Color(0xFF0E1117)
+    val Card = Color(0xFF161B22)
+    val Card2 = Color(0xFF1C222B)
+    val Border = Color(0xFF2A313C)
+    val Mint = Color(0xFF4ADE9A)
+    val Purple = Color(0xFFA78BFA)
+    val Amber = Color(0xFFF5B544)
+    val Text = Color(0xFFE6EDF3)
+    val Muted = Color(0xFF8B949E)
+}
+
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Pal.Card)
+            .border(1.dp, Pal.Border, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
+}
+
+@Composable
+fun Chip(text: String, selected: Boolean, color: Color = Pal.Mint, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        text,
+        color = if (selected) Pal.Bg else Pal.Text,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) color else Color.Transparent)
+            .border(1.dp, if (selected) color else Pal.Border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    )
+}
+
+/** 表示だけの小さなタグ */
+@Composable
+fun Tag(text: String, color: Color) {
+    val shape = RoundedCornerShape(50)
+    Text(
+        text,
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(shape)
+            .background(color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = 0.5f), shape)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+fun CircleBtn(dp: Dp, bg: Color, border: Color?, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(dp)
+            .clip(CircleShape)
+            .background(bg)
+            .then(if (border != null) Modifier.border(1.dp, border, CircleShape) else Modifier)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+/** 再生・一時停止・次へのマーク（自分で描く） */
+@Composable
+fun TransportIcon(kind: Int, color: Color, dp: Dp) {
+    Canvas(Modifier.size(dp)) {
+        val w = this.size.width
+        val h = this.size.height
+        when (kind) {
+            0 -> {
+                val p = Path()
+                p.moveTo(w * 0.22f, h * 0.1f)
+                p.lineTo(w * 0.92f, h * 0.5f)
+                p.lineTo(w * 0.22f, h * 0.9f)
+                p.close()
+                drawPath(p, color)
+            }
+            1 -> {
+                drawRect(color, Offset(w * 0.15f, h * 0.1f), Size(w * 0.25f, h * 0.8f))
+                drawRect(color, Offset(w * 0.6f, h * 0.1f), Size(w * 0.25f, h * 0.8f))
+            }
+            else -> {
+                val p = Path()
+                p.moveTo(w * 0.1f, h * 0.15f)
+                p.lineTo(w * 0.68f, h * 0.5f)
+                p.lineTo(w * 0.1f, h * 0.85f)
+                p.close()
+                drawPath(p, color)
+                drawRect(color, Offset(w * 0.74f, h * 0.15f), Size(w * 0.16f, h * 0.7f))
+            }
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    val np by Engine.state.collectAsState()
+    var fav by remember(np.seed) { mutableStateOf(Prefs.isFavorite(np.seed)) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        UpdateBanner()
+
+        // 見出し
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (np.genre.isNotEmpty()) Tag(np.genre, Pal.Purple)
+            Text(np.progName, color = Pal.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            if (np.progAlt.isNotEmpty()) Text(np.progAlt, color = Pal.Muted, fontSize = 12.sp)
+        }
+        if (np.progLine.isNotEmpty()) {
+            val shape = RoundedCornerShape(14.dp)
+            Text(
+                np.progLine,
+                color = Pal.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(Pal.Card)
+                    .border(1.dp, Pal.Border, shape)
+                    .padding(12.dp)
+            )
+        }
+        if (np.progDesc.isNotEmpty()) Text(np.progDesc, color = Pal.Muted, fontSize = 13.sp)
+
+        // 操作ボタン
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            CircleBtn(
+                64.dp, Pal.Mint, null,
+                onClick = {
+                    if (np.playing) sendService(ctx, PlayerService.ACTION_PAUSE) else onPlay()
+                }
+            ) { TransportIcon(if (np.playing) 1 else 0, Pal.Bg, 28.dp) }
+            CircleBtn(52.dp, Pal.Card, Pal.Border, onClick = { sendService(ctx, PlayerService.ACTION_NEXT) }) {
+                TransportIcon(2, Pal.Text, 22.dp)
+            }
+            CircleBtn(52.dp, Pal.Card, if (fav) Pal.Amber else Pal.Border, onClick = {
+                if (fav) Prefs.removeFavorite(np.seed) else Prefs.addFavorite(np.seed, np.title, np.genre)
+                fav = !fav
+            }) {
+                Text(if (fav) "★" else "☆", color = if (fav) Pal.Amber else Pal.Muted, fontSize = 26.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            CircleBtn(46.dp, Pal.Card, Pal.Border, onClick = onSettings) {
+                Icon(Icons.Filled.Settings, contentDescription = "設定", tint = Pal.Muted)
+            }
+        }
+
+        MainCard(np)
+
+        // 曲の情報
+        Panel {
+            Text(np.title, color = Pal.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tag(np.keyName, Pal.Purple)
+                Tag("♩ ${np.bpm}  ${np.timeSig}", Pal.Purple)
+                Tag(np.sectionName, Pal.Mint)
+            }
+            LinearProgressIndicator(
+                progress = { np.progress },
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                color = Pal.Mint,
+                trackColor = Pal.Border
+            )
+        }
+
+        if (np.songs.isNotEmpty()) {
+            Panel {
+                Text("使われている名曲", color = Pal.Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                for (s in np.songs) Text("・$s", color = Pal.Text, fontSize = 13.sp)
+            }
+        }
+        if (np.uses.isNotBlank()) {
+            Panel {
+                Text("どんな曲に使える？", color = Pal.Purple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(np.uses, color = Pal.Text, fontSize = 13.sp)
+            }
+        }
+        Text(
+            "版 ${BuildConfig.VERSION_NAME}",
+            color = Pal.Muted,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+        )
+    }
+}
+
+@Composable
+fun MainCard(np: NowPlaying) {
+    Panel {
+        // コードのカード
+        val rows = np.chords.withIndex().toList().chunked(4)
+        for (row in rows) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (iv in row) {
+                    ChordCard(iv.value, iv.index == np.chordIndex, np.chordFrac, Modifier.weight(1f))
+                }
+                for (k in row.size until 4) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        // いまのコードの説明
+        val cur = np.chords.getOrNull(np.chordIndex)
+        if (cur != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(cur.symbol, color = Pal.Mint, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text(cur.degree, color = Pal.Purple, fontSize = 16.sp, modifier = Modifier.padding(bottom = 6.dp))
+                }
+                Tag(cur.func, Pal.Purple)
+                Text(cur.nuance, color = Pal.Muted, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (np.bassPc >= 0) {
+                        Tag("BASS  " + Theory.noteName(np.bassPc, np.flats), Pal.Amber)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("TONES", color = Pal.Muted, fontSize = 11.sp)
+                    for (pc in np.tonesPc) Tag(Theory.noteName(pc, np.flats), Pal.Mint)
+                }
+            }
+        }
+
+        Spectrum(np.spectrum, Modifier.fillMaxWidth().height(56.dp))
+        Piano(np, Modifier.fillMaxWidth().height(92.dp))
+    }
+}
+
+@Composable
+fun ChordCard(c: ChordUi, current: Boolean, frac: Float, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(if (current) Pal.Mint.copy(alpha = 0.16f) else Pal.Card2)
+            .border(1.dp, if (current) Pal.Mint else Pal.Border, shape)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            c.symbol,
+            color = if (current) Pal.Mint else Pal.Text,
+            fontSize = if (c.symbol.length > 5) 13.sp else 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(c.degree, color = Pal.Muted, fontSize = 10.sp, maxLines = 1)
+        Spacer(Modifier.height(5.dp))
+        Box(Modifier.fillMaxWidth().height(3.dp).background(Pal.Border)) {
+            if (current) {
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Pal.Mint))
+            }
+        }
+    }
+}
+
+@Composable
+fun Spectrum(values: FloatArray, modifier: Modifier) {
+    Canvas(modifier) {
+        val n = 24
+        val gap = 3.dp.toPx()
+        val bw = (this.size.width - gap * (n - 1)) / n
+        for (i in 0 until n) {
+            val v = values.getOrElse(i) { 0f }
+            val bh = this.size.height * (0.04f + 0.96f * v)
+            drawRoundRect(
+                color = lerp(Pal.Purple, Pal.Mint, i / 23f),
+                topLeft = Offset(i * (bw + gap), this.size.height - bh),
+                size = Size(bw, bh),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+fun Piano(np: NowPlaying, modifier: Modifier) {
+    val paint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+    val whiteCol = Color(0xFFE5E7EB)
+    val blackCol = Color(0xFF1B1F27)
+    Canvas(modifier) {
+        val w = this.size.width
+        val h = this.size.height
+        val whites = intArrayOf(0, 2, 4, 5, 7, 9, 11)
+        val nW = 14
+        val kw = w / nW
+        paint.textSize = 11.sp.toPx()
+        paint.color = Pal.Bg.toArgb()
+        for (i in 0 until nW) {
+            val pc = whites[i % 7]
+            val oct = i / 7
+            val isBass = np.bassPc == pc && oct == 0
+            val isTone = np.tonesPc.contains(pc)
+            val col = if (isBass) Pal.Amber else if (isTone) Pal.Mint else whiteCol
+            drawRect(col, Offset(i * kw + 1f, 0f), Size(kw - 2f, h))
+            if (isBass || isTone) {
+                val name = Theory.noteName(pc, np.flats)
+                drawIntoCanvas { it.nativeCanvas.drawText(name, i * kw + kw / 2f, h - 8.dp.toPx(), paint) }
+            }
+        }
+        for (i in 0 until nW - 1) {
+            val m = i % 7
+            if (m == 2 || m == 6) continue
+            val pc = whites[m] + 1
+            val oct = i / 7
+            val isBass = np.bassPc == pc && oct == 0
+            val isTone = np.tonesPc.contains(pc)
+            val col = if (isBass) Pal.Amber else if (isTone) Pal.Mint else blackCol
+            val bw = kw * 0.6f
+            val x = (i + 1) * kw - bw / 2f
+            drawRect(col, Offset(x, 0f), Size(bw, h * 0.6f))
+            if (isBass || isTone) {
+                val name = Theory.noteName(pc, np.flats)
+                drawIntoCanvas { it.nativeCanvas.drawText(name, x + bw / 2f, h * 0.6f - 8.dp.toPx(), paint) }
+            }
+        }
+    }
+}

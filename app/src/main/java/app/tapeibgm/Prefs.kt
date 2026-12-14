@@ -1,0 +1,116 @@
+package app.tapeibgm
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** 設定とお気に入りの保存（SharedPreferences） */
+object Prefs {
+    private var sp: SharedPreferences? = null
+
+    data class Fav(val seed: Long, val title: String, val genre: String, val date: String)
+
+    fun init(ctx: Context) {
+        sp = ctx.applicationContext.getSharedPreferences("tapeibgm", Context.MODE_PRIVATE)
+    }
+
+    private fun p(): SharedPreferences = sp ?: throw IllegalStateException("Prefs.init が呼ばれていません")
+
+    // ---- お気に入り ----
+    fun favorites(): List<Fav> {
+        val s = p().getString("favs", null) ?: return emptyList()
+        val out = ArrayList<Fav>()
+        try {
+            val arr = JSONArray(s)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(Fav(o.getLong("seed"), o.optString("title"), o.optString("genre"), o.optString("date")))
+            }
+        } catch (e: Exception) {
+            // 読めなければ空として扱う
+        }
+        return out
+    }
+
+    private fun saveFavs(list: List<Fav>) {
+        val arr = JSONArray()
+        for (f in list) {
+            val o = JSONObject()
+            o.put("seed", f.seed)
+            o.put("title", f.title)
+            o.put("genre", f.genre)
+            o.put("date", f.date)
+            arr.put(o)
+        }
+        p().edit().putString("favs", arr.toString()).apply()
+    }
+
+    fun isFavorite(seed: Long): Boolean = favorites().any { it.seed == seed }
+
+    fun addFavorite(seed: Long, title: String, genre: String) {
+        val list = favorites().toMutableList()
+        if (list.any { it.seed == seed }) return
+        val date = SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN).format(Date())
+        list.add(0, Fav(seed, title, genre, date))
+        saveFavs(list)
+    }
+
+    fun removeFavorite(seed: Long) {
+        saveFavs(favorites().filter { it.seed != seed })
+    }
+
+    /** 元に戻す用：位置を指定して入れ直す */
+    fun insertFavorite(index: Int, fav: Fav) {
+        val list = favorites().toMutableList()
+        if (list.any { it.seed == fav.seed }) return
+        list.add(if (index in 0..list.size) index else list.size, fav)
+        saveFavs(list)
+    }
+
+    // ---- 設定 ----
+    fun enabledGenres(): Set<String> {
+        val s = p().getStringSet("genres", null)
+        return if (s == null) Styles.all.map { it.id }.toSet() else HashSet(s)
+    }
+
+    fun setGenreEnabled(id: String, on: Boolean) {
+        val cur = HashSet(enabledGenres())
+        if (on) cur.add(id) else cur.remove(id)
+        p().edit().putStringSet("genres", cur).apply()
+    }
+
+    /** 使うジャンルの番号（空なら全部） */
+    fun enabledGenreIdx(): List<Int> {
+        val en = enabledGenres()
+        val out = ArrayList<Int>()
+        for (i in Styles.all.indices) if (en.contains(Styles.all[i].id)) out.add(i)
+        if (out.isEmpty()) for (i in Styles.all.indices) out.add(i)
+        return out
+    }
+
+    /** 曲の長さ 0=短め 1=ふつう 2=長め */
+    var songLength: Int
+        get() = p().getInt("length", 1)
+        set(v) = p().edit().putInt("length", v).apply()
+
+    var sleepMinutes: Int
+        get() = p().getInt("sleep", 0)
+        set(v) = p().edit().putInt("sleep", v).apply()
+
+    var volume: Float
+        get() = p().getFloat("volume", 0.8f)
+        set(v) = p().edit().putFloat("volume", v).apply()
+
+    var crossfade: Boolean
+        get() = p().getBoolean("crossfade", true)
+        set(v) = p().edit().putBoolean("crossfade", v).apply()
+
+    /** 通知の許可をたずねたか */
+    var askedNotif: Boolean
+        get() = p().getBoolean("askedNotif", false)
+        set(v) = p().edit().putBoolean("askedNotif", v).apply()
+}
