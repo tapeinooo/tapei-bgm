@@ -1701,21 +1701,15 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
 
     private fun bpmHi11(): Float = clampF(cur[Req10.BH] + bpmOff, bpmLo11() + 0.5f, 129f)
 
-    fun kickMul(b: Int): Float {
+    private fun rawKick(b: Int): Float {
         val m = lowMul(b) * supp(b, spKind <= 1)
         if (!v11 || !curInit) return m
         return m * (0.5f + 0.5f * clampF(cur[Req10.KK], 0f, 1f)) * laneAdj[0] * ramp(b, kdFrom, kdTo)
     }
 
-    fun kickOn(b: Int): Boolean = kickMul(b) > 0f
+    private fun rawBass(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2) * (if (v11) laneAdj[1] else 1f)
 
-    fun bassMul(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2) * (if (v11) laneAdj[1] else 1f)
-
-    fun bassOn(b: Int): Boolean = b >= bassFrom && bassMul(b) > 0f
-
-    fun lineOn(l: Line10, b: Int): Boolean = b >= l.startBar && (l.endBar < 0 || b < l.endBar)
-
-    fun lineGain(l: Line10, b: Int): Float {
+    private fun rawLine(l: Line10, b: Int): Float {
         var g = 1f
         if (b < l.startBar + 4) g = (b - l.startBar + 1) / 4f
         if (l.endBar >= 0) {
@@ -1731,6 +1725,41 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false) {
         }
         return m
     }
+
+    // 無音よけ：抜く仕組み（ブレイク・引き算・すかすか・キック抜き）が重なって全部の音が 0 になる小節では、
+    // キック（「ベースだけ」の最中ならベース）を残す。乱数は使わないので、流れの再現は変わらない。
+    @Volatile private var guardKey = Long.MIN_VALUE
+
+    private fun guard(b: Int): Int {
+        val k = guardKey
+        if (k != Long.MIN_VALUE && (k shr 2).toInt() == b) return (k and 3L).toInt()
+        var any = rawKick(b) > 0f || (b >= bassFrom && rawBass(b) > 0f) || pulseOn(b) ||
+            (stabOn && b >= stabFrom && stripMul(b) * supp(b, false) > 0f)
+        if (!any) for (l in lines) if (lineOn(l, b) && rawLine(l, b) > 0f) { any = true; break }
+        val mode = if (any) 0 else if (spKind == 2 && spFrom >= 0 && b >= spFrom && b < spTo && b >= bassFrom) 2 else 1
+        guardKey = (b.toLong() shl 2) or mode.toLong()
+        return mode
+    }
+
+    fun kickMul(b: Int): Float {
+        val m = rawKick(b)
+        if (m > 0f || guard(b) != 1) return m
+        return 0.7f * (if (v11) laneAdj[0] else 1f)
+    }
+
+    fun kickOn(b: Int): Boolean = kickMul(b) > 0f
+
+    fun bassMul(b: Int): Float {
+        val m = rawBass(b)
+        if (m > 0f || guard(b) != 2) return m
+        return 0.8f * (if (v11) laneAdj[1] else 1f)
+    }
+
+    fun bassOn(b: Int): Boolean = b >= bassFrom && bassMul(b) > 0f
+
+    fun lineOn(l: Line10, b: Int): Boolean = b >= l.startBar && (l.endBar < 0 || b < l.endBar)
+
+    fun lineGain(l: Line10, b: Int): Float = rawLine(l, b)
 
     fun stabActive(b: Int): Boolean = stabOn && b >= stabFrom && stripMul(b) * supp(b, false) > 0f
 

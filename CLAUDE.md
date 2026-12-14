@@ -120,3 +120,5 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - 好み（Learn.kt）：Rec に `mode`（評価時のリクエスト）。`Learn.curMode`（Engine が NowPlaying.reqEff から更新）と同じものは 1 倍、違うものは 0.55 倍。評価には `R<mode>` の点も入り、おまかせの選びに効く。
 - 画面：RequestUi.kt の `RequestBar`（Ui.kt の操作ボタンの上、ver>=11 のとき）。1 行のチップ（横スクロール可）＋ 🎛 でつまみとひとこと欄を開く（ダイアログなし）。Prefs.request に選びを保存。
 
+
+- 無音よけ（v10・v11）：抜く仕組みが重なって全部の音が 0 になる小節では、キック（「ベースだけ」の最中はベース）を残す。音量だけの処理で乱数は使わないので、★の再現は変わらない。
