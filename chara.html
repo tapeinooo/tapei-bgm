@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>たぺいのDJ キャラ案</title>
+<style>
+body{background:#0E1117;color:#ddd;font-family:sans-serif;margin:16px}
+h1{font-size:18px;color:#A78BFA;margin:0 0 4px}
+p.note{font-size:12px;color:#888;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.card{background:#161B22;border:1px solid #2a2f3a;border-radius:10px;padding:10px;text-align:center}
+canvas{image-rendering:pixelated;background:#000;width:144px;height:144px;border-radius:6px}
+.n{font-weight:bold;margin-top:6px;color:#4ADE9A}
+.d{font-size:12px;color:#aaa;margin-top:2px;line-height:1.4}
+</style></head><body>
+<h1>たぺいのDJ キャラ案（1bit・24×24ドット・124 BPMで動く）</h1>
+<p class="note">白黒の2色だけ。全部ビートに合わせて動いています。番号で選んでください（組み合わせもOK）。</p>
+<div class="grid" id="g"></div>
+<script>
+const N=24, BPM=124;
+const chars=[
+ ["A 豆腐","サングラスの豆腐。ビートで1ドット沈む。8拍ごとにレンズがキラッ。",tofu],
+ ["B モノリス","ヘッドホンをした石板。一つ目がキックでまばたき、1小節ごとに視線が左右へ。",monolith],
+ ["C ハト","サングラスのハト。ハト特有の首振りがそのままビートに。",pigeon],
+ ["D 浮いてる顔","体のない頭が浮いていて、下でレコードが回る。",floatHead],
+ ["E カセット","足の生えたカセット。リールが回り、ビートで足踏み。",cassette],
+ ["F 無表情ネコ","線目のネコ。大きいヘッドホン、4拍ごとに耳がピクッ。",cat],
+ ["G 宇宙人","アンテナがキックで光る。片手でスクラッチ。",alien],
+ ["H サボテン","サングラスのサボテン。両腕を交互に上げ下げ。",cactus],
+ ["I 暗闇の目","真っ暗に目だけ。ビートでまばたき、時々こっちを見る。",eyes],
+];
+let G;
+function clr(){G=[];for(let y=0;y<N;y++)G.push(new Array(N).fill(0))}
+function s(x,y,v=1){x|=0;y|=0;if(x>=0&&y>=0&&x<N&&y<N)G[y][x]=v}
+function r(x,y,w,h,v=1){for(let j=0;j<h;j++)for(let i=0;i<w;i++)s(x+i,y+j,v)}
+function o(x,y,w,h,v=1){for(let i=0;i<w;i++){s(x+i,y,v);s(x+i,y+h-1,v)}for(let j=0;j<h;j++){s(x,y+j,v);s(x+w-1,y+j,v)}}
+function hl(x,y,w,v=1){r(x,y,w,1,v)} function vl(x,y,h,v=1){r(x,y,1,h,v)}
+function circ(cx,cy,rad,v=1){let x=rad,y=0,e=1-x;while(x>=y){[[x,y],[y,x],[-y,x],[-x,y],[-x,-y],[-y,-x],[y,-x],[x,-y]].forEach(p=>s(cx+p[0],cy+p[1],v));y++;if(e<0)e+=2*y+1;else{x--;e+=2*(y-x)+1}}}
+function deck(y){hl(3,y,18);o(3,y+1,18,2)}
+
+function tofu(b,ph){const d=ph<0.18?1:0;o(5,6+d,14,12);r(7,10+d,4,2);r(13,10+d,4,2);hl(11,10+d,2);
+ hl(10,14+d,4);if(b%8==0&&ph<0.5)s(8,10+d,0);deck(19)}
+function monolith(b,ph){r(8,4,8,16);hl(8,2,8);vl(7,3,4);vl(16,3,4);r(6,6,2,4);r(16,6,2,4);
+ if(ph<0.12)hl(10,9,4,0);else{r(10,8,4,3,0);s(Math.floor(b/4)%2?12:11,9)}deck(20)}
+function pigeon(b,ph){const f=(ph<0.5)?2:0;
+ r(6,11,9,6);s(6,11,0);s(14,11,0);s(6,16,0);s(14,16,0);r(3,13,3,2);
+ const hx=11+f;r(hx,6,4,4);r(hx,10,3,2);s(hx+4,8);s(hx+5,8);hl(hx+1,7,3,0);
+ vl(9,17,3);vl(12,17,3);hl(8,19,2);hl(12,19,2);deck(20)}
+function floatHead(b,ph,t){const d=Math.round(Math.sin(t*2*Math.PI*BPM/60/4)*1.4);
+ circ(12,6+d,5);r(8,5+d,3,2);r(13,5+d,3,2);hl(11,5+d,2);hl(11,9+d,3);
+ circ(12,18,4);s(12,18);const a=t*2*Math.PI*0.55;s(12+Math.round(Math.cos(a)*3),18+Math.round(Math.sin(a)*3));
+ vl(19,13,4);hl(17,17,3)}
+function cassette(b,ph,t){o(4,5,16,10);o(8,8,8,4);
+ [[9,9],[13,9]].forEach(([x,y],i)=>{o(x,y,2,2);});const k=Math.floor(t*6)%4;
+ const rp=[[0,0],[1,0],[1,1],[0,1]][k];s(9+rp[0],9+rp[1],0);s(13+rp[0],9+rp[1],0);
+ hl(6,13,12);const L=b%2==0&&ph<0.4?1:0;vl(9,15,3-L);vl(14,15,3-(1-L));hl(8,17-L,2);hl(14,17-(1-L),2);deck(19)}
+function cat(b,ph){const d=ph<0.15?1:0;o(5,8+d,14,10);
+ const tw=(b%4==0&&ph<0.3)?1:0;s(6,7+d-tw);s(7,6+d-tw);s(8,7+d);s(17,7+d);s(16,6+d);s(15,7+d);
+ hl(8,12+d,3);hl(13,12+d,3);s(11,15+d);s(12,14+d);s(13,15+d);
+ hl(6,4+d,12);vl(5,5+d,3);vl(18,5+d,3);r(3,10+d,2,5);r(19,10+d,2,5);deck(20)}
+function alien(b,ph){o(7,5,10,8);r(9,8,2,2);r(13,8,2,2);vl(12,2,3);if(ph<0.2){r(11,0,3,2)}else s(12,1);
+ o(10,13,4,5);const sc=Math.floor(ph*4)%2;hl(14,15,3);s(17,15+sc);s(18,16+sc);
+ vl(10,18,2);vl(13,18,2);deck(20);s(18,21,0)}
+function cactus(b,ph){const up=b%2==0;r(10,5,4,12);s(10,5,0);s(13,5,0);
+ hl(10,8,4,0);s(11,9,0);s(12,9,0);
+ [[11,12],[12,14],[11,15]].forEach(p=>s(p[0],p[1],0));
+ const la=up?8:11,ra=up?11:8;hl(7,la+2,3);vl(7,la,3);hl(14,ra+2,3);vl(16,ra,3);
+ o(8,17,8,5);hl(7,17,10)}
+function eyes(b,ph,t){const look=Math.floor(b/8)%3;const dx=look==0?0:(look==1?-1:1);
+ if(ph<0.1){hl(7,10,3);hl(14,10,3)}else{r(7,9,3,2);r(14,9,3,2);s(8+dx,9,0);s(15+dx,9,0)}
+ const a=t*2*Math.PI*0.55;s(12+Math.round(Math.cos(a)*2),18+Math.round(Math.sin(a)*1));s(12,18)}
+
+const g=document.getElementById('g');const cvs=[];
+chars.forEach(([n,d,f])=>{const c=document.createElement('div');c.className='card';
+ c.innerHTML=`<canvas width="${N}" height="${N}"></canvas><div class="n">${n}</div><div class="d">${d}</div>`;
+ g.appendChild(c);cvs.push([c.querySelector('canvas').getContext('2d'),f])});
+function loop(ms){const t=ms/1000;const bt=t*BPM/60;const b=Math.floor(bt);const ph=bt-b;
+ cvs.forEach(([x,f])=>{clr();f(b,ph,t);const im=x.createImageData(N,N);
+  for(let y=0;y<N;y++)for(let i=0;i<N;i++){const k=(y*N+i)*4;const v=G[y][i]?255:0;im.data[k]=im.data[k+1]=im.data[k+2]=v;im.data[k+3]=255}
+  x.putImageData(im,0,0)});requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>
