@@ -230,7 +230,8 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 8) Stream8Renderer(seed, seg, mask)
+        if (ver >= 9) Stream9Renderer(seed, seg, mask)
+        else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
         else if (ver >= 6) Stream6Renderer(seed, seg, mask)
         else if (ver >= 3) StreamRenderer(seed, seg, mask, if (ver >= 5) 5 else if (ver >= 4) 4 else 3) else SongRenderer(SongPlan(seed, ver))
@@ -446,6 +447,10 @@ object Engine {
                     }
                     skipReq = false
                     cur = c
+                } else if (skipReq && !hasPending && nxt == null && c is Stream9Renderer) {
+                    // v9：⏭ は「いま変える」（v8 より大きく）
+                    c.nudge()
+                    skipReq = false
                 } else if (skipReq && !hasPending && nxt == null && c is Stream8Renderer) {
                     // v8：⏭ は「いま変える」。次のフレーズの区切りで、いくつかの層がまとめて変わる
                     c.nudge()

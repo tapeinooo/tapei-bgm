@@ -140,13 +140,21 @@ object Prefs {
     }
 
     /** 新しい流れ（v7）が使うジャンルの bit 集合（Genres7 の並び順の番号。設定でオンのもの） */
-    fun streamMask(): Long = Fl8.maskOf(enabledFlavours8())
+    fun streamMask(): Long = Fl9.maskOf(enabledFlavours8())
 
     /** v8 のミニマルの味（設定でオンのもの）。保存がなければ全部オン */
     fun enabledFlavours8(): Set<String> {
         val s = p().getStringSet("flavours8", null)
-        if (s == null) return HashSet(Fl8.ids.toList())
-        return HashSet(s)
+        if (s == null) return HashSet(Fl9.ids.toList())
+        val cur = HashSet(s)
+        if (!p().getBoolean("flavours9_added", false)) {
+            // v9 で足した味は、一度だけオンにする
+            cur.add("rolling")
+            cur.add("percussive")
+            cur.add("acid")
+            p().edit().putStringSet("flavours8", cur).putBoolean("flavours9_added", true).apply()
+        }
+        return cur
     }
 
     fun setFlavour8Enabled(id: String, on: Boolean) {

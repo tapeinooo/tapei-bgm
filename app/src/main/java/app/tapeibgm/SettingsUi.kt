@@ -89,14 +89,14 @@ fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Uni
 
         Panel {
             SectionTitle("ミニマルテクノの味")
-            val rows = (0 until Fl8.N).chunked(2)
+            val rows = (0 until Fl9.N).chunked(2)
             for (row in rows) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (k in row) {
-                        val id = Fl8.ids[k]
-                        Chip(Fl8.ja[k], enabled.contains(id)) {
+                        val id = Fl9.ids[k]
+                        Chip(Fl9.ja[k], enabled.contains(id)) {
                             val on = enabled.contains(id)
-                            if (!(on && enabled.count { Fl8.has(it) } <= 1)) {
+                            if (!(on && enabled.count { Fl9.has(it) } <= 1)) {
                                 Prefs.setFlavour8Enabled(id, !on)
                                 enabled = Prefs.enabledFlavours8()
                             }
