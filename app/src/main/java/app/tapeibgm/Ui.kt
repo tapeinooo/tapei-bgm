@@ -80,13 +80,13 @@ private fun CtlBtn(
 ) {
     val line = if (filled || active) color else if (hint) Pal.Amber else Pal.Border
     PxBtn(
-        onClick, modifier.height(56.dp),
+        onClick, modifier.height(60.dp),
         bg = if (filled) color else if (active) color.copy(alpha = 0.22f) else Pal.Black,
         border = line
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            PixIcon(icon, if (filled) Pal.Bg else if (active) color else Pal.Text, 21.dp, flipY)
-            Text(label, color = if (filled) Pal.Bg else if (active) color else Pal.Muted, fontSize = 8.sp, maxLines = 1)
+            PixIcon(icon, if (filled) Pal.Bg else if (active) color else Pal.Text, 24.dp, flipY)
+            Text(label, color = if (filled) Pal.Bg else if (active) color else Pal.Muted, fontSize = 10.sp, maxLines = 1)
         }
     }
 }
@@ -112,23 +112,23 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         UpdateBanner()
 
         // DJ のアニメーション（いちばん上の横長の帯）
-        DjCharacter(np.beatPhase, np.bar, Modifier.fillMaxWidth().aspectRatio(64f / 24f).border(1.dp, Pal.Border))
+        DjCharacter(np.beatPhase, np.bar, np.bpm, np.playing, Modifier.fillMaxWidth().aspectRatio(64f / 24f).border(1.dp, Pal.Border))
 
         // いまの状態：ムード・キー・テンポ
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (np.ver >= 11) MoodDropdown(np, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
             if (np.keyName.isNotEmpty()) PxStat("KEY", np.keyName.substringAfterLast(' '), Pal.Purple)
             if (np.bpm > 0) PxStat("BPM", np.bpm.toString(), Pal.Amber)
         }
 
         // 操作ボタン
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (np.ver >= 10) {
                 CtlBtn(Modifier.weight(1f), Px.thumb, "LIKE", Pal.Mint, active = st > 0, hint = newMix) { Engine.rateAll(1) }
                 CtlBtn(Modifier.weight(1f), Px.thumb, "DISLIKE", Pal.Purple, active = st < 0, flipY = true, hint = newMix) { Engine.rateAll(-1) }
@@ -152,7 +152,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
         }
 
         // 折りたたみ：DASHBOARD（NEW MIX の知らせと、評価の UNDO はここ）
-        Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier
                     .weight(1f)
@@ -165,9 +165,9 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PixIcon(if (open) Px.chevD else Px.chevR, Pal.Mint, 10.dp)
-                Text("DASHBOARD", color = Pal.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("DASHBOARD", color = Pal.Mint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
-            if (newMix) Text("NEW MIX", color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            if (newMix) Text("NEW MIX", color = Pal.Amber, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             OverallUndo()
         }
 
@@ -185,7 +185,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
         Text(
             "v${BuildConfig.VERSION_NAME}",
             color = Pal.Muted,
-            fontSize = 8.sp,
+            fontSize = 10.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
@@ -196,15 +196,15 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
 private fun PxStat(label: String, value: String, color: Color) {
     Row(
         Modifier
-            .height(36.dp)
+            .height(44.dp)
             .background(Pal.Black)
             .border(1.dp, Pal.Border)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(label, color = Pal.Muted, fontSize = 8.sp)
-        Text(value, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = Pal.Muted, fontSize = 11.sp)
+        Text(value, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -215,14 +215,14 @@ fun MoodDropdown(np: NowPlaying, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     val label = if (sel == 0) (if (np.reqEff in 1..5) "AUTO · " + Req10.en[np.reqEff] else "AUTO") else Req10.en[sel.coerceIn(0, 5)]
     Box(modifier) {
-        PxBtn({ open = true }, Modifier.fillMaxWidth().height(36.dp), border = Pal.Mint) {
+        PxBtn({ open = true }, Modifier.fillMaxWidth().height(44.dp), border = Pal.Mint) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text("MOOD", color = Pal.Muted, fontSize = 8.sp)
-                Text(label, color = Pal.Mint, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("MOOD", color = Pal.Muted, fontSize = 11.sp)
+                Text(label, color = Pal.Mint, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
                 PixIcon(Px.chevD, Pal.Mint, 10.dp)
             }
         }
@@ -253,11 +253,11 @@ fun MoodDropdown(np: NowPlaying, modifier: Modifier = Modifier) {
 @Composable
 private fun Dashboard(np: NowPlaying) {
     val aiReady = Prefs.aiOn && Prefs.aiKey.isNotEmpty()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PxPanel("STATUS") {
             if (np.stream) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("NEXT CHANGE · ${np.barsLeft + 1} BARS", color = Pal.Text, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("NEXT CHANGE · ${np.barsLeft + 1} BARS", color = Pal.Text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
                     val tag = PixText.tag(np.morph)
                     if (tag.isNotEmpty()) Text(tag, color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
@@ -343,33 +343,6 @@ private fun SayBox() {
     }
 }
 
-/** 1 ビットのドット絵の DJ を置く横長の帯（64×24 の格子を最近傍で拡大）。いまは仮の絵：サングラスのお豆腐が拍ごとに 1 ドット弾む */
-@Composable
-fun DjCharacter(beatPhase: Float, bar: Int, modifier: Modifier = Modifier) {
-    Canvas(modifier.background(Color.Black)) {
-        val cell = minOf(this.size.width / 64f, this.size.height / 24f).toInt().coerceAtLeast(1)
-        val ox = ((this.size.width - cell * 24) / 2f).toInt().toFloat()
-        val oy = ((this.size.height - cell * 24) / 2f).toInt().toFloat()
-        val bob = if (beatPhase < 0.3f) 1 else 0
-        val cs = Size(cell.toFloat(), cell.toFloat())
-        fun px(x: Int, y: Int, c: Color) {
-            drawRect(c, Offset(ox + x * cell, oy + (y + bob) * cell), cs)
-        }
-        for (y in 6..18) for (x in 6..17) px(x, y, Color.White)
-        // サングラス
-        for (x in 7..10) for (y in 10..11) px(x, y, Color.Black)
-        for (x in 13..16) for (y in 10..11) px(x, y, Color.Black)
-        px(11, 10, Color.Black)
-        px(12, 10, Color.Black)
-        // 口
-        for (x in 10..13) px(x, 15, Color.Black)
-        // 小節ごとに頭のヘッドホンの片側が動く
-        val ear = if ((bar and 1) == 0) 4 else 5
-        for (y in 9..13) px(ear, y, Color.White)
-        for (y in 9..13) px(19 - ear + 4, y, Color.White)
-    }
-}
-
 /** AI の一言（オンのときだけ） */
 @Composable
 fun AiLine() {
@@ -426,7 +399,7 @@ fun LaneList(np: NowPlaying, modifier: Modifier) {
             LaneRow(
                 l, np.step, tick, sel == l.key, if (rev >= 0) Learn.laneState(l.key) else 0, mark,
                 onTap = { sel = if (sel == l.key) "" else l.key },
-                modifier = Modifier.fillMaxWidth().height(30.dp)
+                modifier = Modifier.fillMaxWidth().height(32.dp)
             )
         }
     }
@@ -447,16 +420,16 @@ fun LaneRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(Modifier.width(58.dp)) {
-            Text(PixText.laneName(l), color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Clip)
+        Column(Modifier.width(72.dp)) {
+            Text(PixText.laneName(l), color = Pal.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Clip)
             val ds = PixText.laneDesign(l)
-            if (ds.isNotEmpty()) Text(ds, color = Pal.Muted, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (ds.isNotEmpty()) Text(ds, color = Pal.Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Column(Modifier.width(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(bandTxt, color = bandCol, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.width(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(bandTxt, color = bandCol, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             if (l.note.isNotEmpty()) Text(l.note, color = Pal.Muted, fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Clip)
         }
-        Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 3.dp)) {
+        Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp)) {
             val t = tick
             val lvArr = Engine.laneLevels()
             val lvv = if (lvArr != null && l.slot < lvArr.size) lvArr[l.slot] else 0f

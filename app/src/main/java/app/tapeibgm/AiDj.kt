@@ -126,16 +126,16 @@ object AiDj {
     private var coolLoaded = false
 
     /** 設定に出す 1 行（例 MODEL: AUTO · LAST gemini-2.5-pro） */
-    val modelLine = MutableStateFlow("MODEL: AUTO")
+    val modelLine = MutableStateFlow("モデル：自動")
 
     /** 設定に出す、今日の呼び出し数（モデルごと） */
     val usageLine = MutableStateFlow("")
 
     fun refreshLine() {
         val n = cachedModels().size
-        modelLine.value = "MODEL: AUTO" + (if (lastModel.isNotEmpty()) " · LAST $lastModel" else "") + (if (n > 0) " · $n AVAILABLE" else "")
+        modelLine.value = "モデル：自動" + (if (lastModel.isNotEmpty()) "（最後：$lastModel）" else "") + (if (n > 0) " · ${n}件使えます" else "")
         val u = usageToday()
-        usageLine.value = if (u.isEmpty()) "" else "TODAY: " + u.entries.sortedByDescending { it.value }.joinToString(" ") { it.key.removePrefix("gemini-") + " x" + it.value }
+        usageLine.value = if (u.isEmpty()) "" else "今日：" + u.entries.sortedByDescending { it.value }.joinToString(" ") { it.key.removePrefix("gemini-") + " x" + it.value }
     }
 
     private fun excluded(n: String): Boolean {

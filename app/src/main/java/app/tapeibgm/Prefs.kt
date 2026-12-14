@@ -54,8 +54,8 @@ object Prefs {
 
     /** ホーム画面のダッシュボードを開いているか */
     var dashOpen: Boolean
-        get() = p().getBoolean("dash_open", false)
-        set(v) = p().edit().putBoolean("dash_open", v).apply()
+        get() = p().getBoolean("dash_open2", true)
+        set(v) = p().edit().putBoolean("dash_open2", v).apply()
 
     // ---- お気に入り ----
     fun favorites(): List<Fav> {

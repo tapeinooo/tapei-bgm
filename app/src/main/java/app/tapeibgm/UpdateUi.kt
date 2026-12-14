@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  * 共通ルール「アプリの更新」の画面の部品（このアプリではピクセルフォント・英語の表示に直したもの）。
  *  - UpdateBanner：新しい版があるときだけ出る知らせ（ホーム画面のいちばん上に置く）
  *  - UpdateSection：設定のいちばん上（タブより上）に置く。今の版と CHECK
- * 起動時に Updater.check() を IO スレッドで呼んでおく。GitHub の変更メモは日本語なので出さない。
+ * 起動時に Updater.check() を IO スレッドで呼んでおく。ホームの UpdateBanner は英語（変更メモは出さない）、設定の UpdateSection は日本語で変更メモも出す。
  */
 
 /** 新しい版があるときの知らせ。なければ何も出さない */
@@ -77,27 +77,65 @@ fun UpdateBanner(modifier: Modifier = Modifier) {
     }
 }
 
-/** 設定のいちばん上：今の版と CHECK */
+/** 設定のいちばん上：今の版と更新の確認（日本語・DotGothic16。ホームの UpdateBanner は英語のまま） */
 @Composable
 fun UpdateSection() {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val r by Updater.available.collectAsState()
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    PxPanel("UPDATE", accent = Pal.Amber) {
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var message by remember { mutableStateOf("") }
+    PxPanel("更新", accent = Pal.Amber) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("v${BuildConfig.VERSION_NAME}", color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            PxChip(if (busy) "..." else "CHECK", false, small = true) {
+            Text("版 v${BuildConfig.VERSION_NAME}", color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            PxChip(if (busy) "..." else "更新を確認", false, small = true) {
                 if (!busy) {
                     scope.launch {
                         busy = true
-                        status = "CHECKING..."
-                        status = withContext(Dispatchers.IO) { Updater.check() }
+                        status = "確認しています..."
+                        val res = withContext(Dispatchers.IO) { Updater.check() }
+                        status = if (res.startsWith("CHECK FAILED")) "確認できませんでした" else if (Updater.available.value == null) "いまの版が最新です" else ""
                         busy = false
                     }
                 }
             }
         }
         if (status.isNotEmpty()) Text(status, color = Pal.Muted, fontSize = 8.sp)
-        UpdateBanner()
+        val rel = r
+        if (rel != null) {
+            Column(
+                Modifier.fillMaxWidth().background(Pal.Card2).border(1.dp, Pal.Amber).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val p = progress
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (p != null) "ダウンロード中 ${(p * 100).toInt()}%" else "新しい版 ${rel.tag}",
+                        color = Pal.Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f)
+                    )
+                    if (p == null) {
+                        PxChip("更新する", true, Pal.Amber, small = true) {
+                            scope.launch {
+                                progress = 0f
+                                message = ""
+                                try {
+                                    val f = withContext(Dispatchers.IO) { Updater.download(context, rel) { progress = it } }
+                                    if (!Updater.install(context, f)) message = "この提供元のアプリを許可してから、もう一度「更新する」を押してください"
+                                } catch (e: Exception) {
+                                    message = "うまくいきませんでした：${e.message}".take(80)
+                                }
+                                progress = null
+                            }
+                        }
+                    }
+                }
+                val p2 = progress
+                if (p2 != null) PxBar(p2, Pal.Amber)
+                if (message.isNotEmpty()) Text(message, color = Pal.Muted, fontSize = 8.sp)
+                if (rel.notes.isNotBlank()) Text(rel.notes.trim().take(600), color = Pal.Text, fontSize = 8.sp)
+            }
+        }
     }
 }
