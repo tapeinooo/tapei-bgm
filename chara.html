@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>たぺいのDJ キャラ案（ブース版）</title>
+<title>たぺいのDJ キャラ案（ウーパールーパー版）</title>
 <style>
 body{background:#0E1117;color:#ddd;font-family:sans-serif;margin:16px}
 h1{font-size:18px;color:#A78BFA;margin:0 0 4px}
@@ -13,66 +13,50 @@ canvas{image-rendering:pixelated;background:#000;width:320px;height:120px;border
 .d{font-size:12px;color:#aaa;margin-top:3px;line-height:1.5}
 #beat{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3A3F4B;margin-left:6px}
 </style></head><body>
-<h1>たぺいのDJ キャラ案（ブース版）<span id="beat"></span></h1>
-<p class="note">64×24ドットの小さなDJブース（スペクトラム帯の位置に入るサイズ）を、ちびキャラがちょこまか動き回ります。124 BPM。デッキ・ミキサー・レコード箱を行き来して、スクラッチ、つまみ、ヘッドホン確認、レコード交換、たまにシュールな一芸。ライトとスモークはほんの少しだけ。番号で選んでください。</p>
+<h1>たぺいのDJ キャラ案（ウーパールーパー版）<span id="beat"></span></h1>
+<p class="note">薄ピンクのウーパールーパーDJが8案。64×24ドットの小さなブースを、外鰓をひらひらさせながらちょこまか動き回ります。124 BPM。デッキ・ミキサー・レコード箱を行き来して、スクラッチ、つまみ、ヘッドホン確認、レコード交換、たまに一芸（泡・まばたき・手が生え直る・水をひとくち）。外鰓はビートに合わせて揺れます。番号で選んでください。</p>
 <div class="grid" id="g"></div>
 <script>
 'use strict';
 const BPM=124,BEAT=60/BPM,W=64,H=24;
-const COL={W:'#F2F2F2',M:'#4ADE9A',P:'#A78BFA',A:'#F5B544',G:'#3A3F4B',m:'#1F5C44',p:'#3B2F63',K:'#000000'};
+const COL={W:'#F2F2F2',M:'#4ADE9A',P:'#A78BFA',A:'#F5B544',G:'#3A3F4B',m:'#1F5C44',p:'#3B2F63',K:'#000000',F:'#F6C1D1',L:'#F9D5E0',S:'#E59AB3',Y:'#E0709A',O:'#E8B923',B:'#8FD3F4'};
 const RGB={};for(const k in COL){const v=parseInt(COL[k].slice(1),16);RGB[k]=[v>>16,(v>>8)&255,v&255];}
 const R_=(n)=>n; // placeholder to keep rows readable
 
 /* ---------- characters: 9-wide sprites, head/body/legs stacked ---------- */
 const CH=[
-{n:'フードの影',d:'顔が真っ暗で、光る目だけのフード姿。ふわっと宙に浮いたり、静かにお辞儀したり。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['float','bow'],
- head:["..GWWWG..",".GGGGGGG.","WGKMKMKGW","WGKKKKKGW"],body:[".GGGGGGG.",".GGpGGGG.",".GGGGGGG."],
- legs:{s:["..GG.GG..","..GG.GG.."],a:["..GG..GG.","..G....G."],b:[".GG..GG..",".G....G.."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'G',hand:'W',eyes:[[3,2],[5,2]],lid:'K'},
-{n:'サラリーマン',d:'ネクタイに特大ヘッドホン。腕時計を確認して、誰もいない方へ深々とお辞儀。',acc:'A',beam:'p',smoke:'m',gait:'walk',gags:['watch','bow','tea:cup'],
- head:["..MMMMM..",".MGGGGGM.","MMWKWKWMM",".MMWWWMM."],body:[".GGWAWGG.",".GGGAGGG.",".GGGGGGG."],
- legs:{s:["..GG.GG..","..WW.WW.."],a:["..GG..GG.","..W...WW."],b:[".GG..GG..",".WW..W..."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'G',hand:'W',eyes:[[3,2],[5,2]],lid:'W'},
-{n:'ピクセルさん',d:'幅3ドットの超ミニマル人間。引き算だけで成立するシュールさ。',acc:'P',beam:'m',smoke:'p',gait:'walk',gags:['watch','look','bow'],
- head:["...MMM...","..MWWWM..","..MWWWM.."],body:["...WWW...","...WWW...","...WWW..."],
- legs:{s:["...W.W...","...W.W..."],a:["...W..W..","...W..W.."],b:["..W..W...","..W..W..."]},
- sh:[[2,4],[6,4]],ear:[6,1],arm:'W',hand:'W',eyes:[],lid:'W'},
-{n:'テレビ頭',d:'ブラウン管の画面が顔。表情が気分で変わり、たまにチャンネルを回してザーッ。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['channel','beep'],tv:true,
- head:["..G...G..",".GGGGGGG.","WGmmmmmGW","WGmmmmmGW","WGmmmmmGW",".GGGGGGG."],body:["..GGGGG..",".GGWGMGG.","..GGGGG.."],
- legs:{s:["..GG.GG..","..GG.GG.."],a:["..GG..GG.","..G....G."],b:[".GG..GG..",".G....G.."]},
- sh:[[1,7],[7,7]],ear:[8,3],arm:'G',hand:'W',eyes:[],lid:'m'},
-{n:'ペンギン',d:'ペタペタ左右に揺れて移動。魚をもぐもぐ食べて、ヘッドホンはずれない。',acc:'A',beam:'p',smoke:'m',gait:'waddle',gags:['tea:fish','bow'],
- head:["..MMMMM..",".MGWGWGM.","MMGGAGGMM"],body:[".GGWWWGG.",".GGWWWGG.",".GGWWWGG.",".GGWWWGG."],
- legs:{s:["..AA.AA.."],a:["..AA..AA."],b:[".AA..AA.."]},
- sh:[[0,4],[8,4]],ear:[8,2],arm:'G',hand:'W',eyes:[[3,1],[5,1]],lid:'G'},
-{n:'影法師',d:'全身まっ黒。見えるのはミントのヘッドホンと目だけ。視線だけがきょろっと動く。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['look','float'],
- head:["..pMMMp..",".pKKKKKp.","MMKMKMKMM",".pKKKKKp."],body:[".pKKKKKp.",".pKKKKKp.",".pKKKKKp."],
- legs:{s:["..pK.Kp..","..pK.Kp.."],a:["..pK..Kp.","..p....p."],b:[".pK..Kp..",".p....p.."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'p',hand:'P',eyes:[[3,2],[5,2]],lid:'K'},
-{n:'キノコ',d:'ぴょこぴょこ跳ねる。赤…ではなく紫のかさ。ときどき胞子をふわり。',acc:'P',beam:'m',smoke:'p',gait:'hop',gags:['spores','bow'],
- head:["..PPPPP..",".PWPPPWP.","MPPPPPPPM","MWKWWWKWM"],body:["..WWKWW..","..WWWWW..","..WWWWW.."],
- legs:{s:["..WW.WW.."],a:["..WW..WW."],b:[".WW..WW.."]},
- sh:[[1,5],[7,5]],ear:[8,2],arm:'W',hand:'W',eyes:[[2,3],[6,3]],lid:'W'},
-{n:'ロボ',d:'四角いロボ。アンテナがピコピコ光り、ビープ音のようにアンテナをいじる。',acc:'A',beam:'p',smoke:'m',gait:'walk',gags:['beep','watch'],robot:true,
- head:["....A....","....G....",".GWWWWWG.","MGWWGWWGM","MGGGGGGGM",".GGGGGGG."],body:[".GGGGGGG.",".GGAGMGG.",".GGGGGGG."],
- legs:{s:["..GG.GG..","..GG.GG.."],a:["..GG..GG.","..G....G."],b:[".GG..GG..",".G....G.."]},
- sh:[[0,7],[8,7]],ear:[8,3],arm:'G',hand:'W',eyes:[[2,3],[3,3],[5,3],[6,3]],lid:'G'},
-{n:'おばけ',d:'シーツのおばけがふわふわ浮く。ふっと消えたり、室内で傘をさしたり。',acc:'P',beam:'m',smoke:'p',gait:'float',gags:['vanish','umbrella'],ghost:true,
- head:["..WWWWW..",".WWWWWWW.","MMWKWKWMM","MMWWKWWMM"],body:[".WWWWWWW.",".WWWWWWW.","WWWWWWWWW"],
- legs:{s:["WW.WW.WW.","W.WW.WW.W"],a:["W.WW.WW.W","WW.WW.WW."],b:["W.WW.WW.W","WW.WW.WW."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'W',hand:'W',eyes:[[3,2],[5,2]],lid:'W',hideIdleArms:true},
-{n:'ニンジャ',d:'ヘッドホンの忍者。煙とともに消えて現れ、静かにお茶をすする。',acc:'P',beam:'p',smoke:'m',gait:'walk',gags:['vanish','tea:cup'],ninja:true,
- head:["..PPPPP..",".GGGGGGG.","PPGWWWGPP",".GGGGGGG."],body:[".GGAAAGG.",".GGGGGGG.",".GGAAAGG."],
- legs:{s:["..GG.GG..","..GG.GG.."],a:["..GG..GG.","..G....G."],b:[".GG..GG..",".G....G.."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'G',hand:'W',eyes:[],lid:'G'},
-{n:'カラス',d:'ぴょんぴょん跳ねるカラス。光り物を拾ってうっとり眺める。',acc:'M',beam:'p',smoke:'m',gait:'hop',gags:['shiny','look'],
- head:["..MMMMM..",".MGGGGGM.","MMGWGWGMM","..GGAGG.."],body:[".GGGGGGG.",".GGGPGGG.","..GGGGG.."],
- legs:{s:["...A.A..."],a:["...A..A.."],b:["..A..A..."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'G',hand:'P',eyes:[[3,2],[5,2]],lid:'G'},
-{n:'段ボール',d:'目と足のついた段ボール箱。ひょこっと中に隠れて、目だけ覗かせる。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['peek','umbrella'],
- head:["..MMMMM..","MMAAAAAMM","MMAKAKAMM",".AAAAAAA."],body:[".AAAAAAA.",".AGGGGGA.",".AAAAAAA."],
- legs:{s:["..W...W..","..W...W.."],a:["..W....W.","..W...W.."],b:[".W....W..","..W...W.."]},
- sh:[[0,5],[8,5]],ear:[8,2],arm:'A',hand:'A',eyes:[[3,2],[5,2]],lid:'A'}
+{n:'ふつうのウパ',d:'二本足ですたすた歩く、薄ピンクの標準ウパ。大きめヘッドホンで真顔のまま、外鰓だけがビートで揺れる。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['bubble','sip','slowblink','regen'],gy:1,my:3,
+ head:["..MMMMM..",".FFFFFFF.","MFKFFFKFM","MFFSSSFFM",".FFFFFFF."],body:[".FFLLLFF.",".SFLLLFS.",".SFFFFFS."],
+ legs:{s:["..FF.FF..","..SS.SS.."],a:["..FF..FF.","..S...SS."],b:[".FF..FF..",".SS..S..."]},
+ sh:[[0,6],[8,6]],ear:[8,2],arm:'F',hand:'F',eyes:[[2,2],[6,2]],lid:'F'},
+{n:'金魚鉢ウパ',d:'水のヘルメットをかぶって、ふわふわ宙を泳ぎながらブースを回る。ぷくぷく泡がのぼるシュールな一匹。',acc:'P',beam:'m',smoke:'p',gait:'float',gags:['bubbles','slowblink','regen'],gy:1,my:3,
+ head:["..WWWWW..",".WMMMMMW.","MFKFFFKFM","MFFSSSFFM",".WFFFFFW.","..WWWWW.."],body:[".FFLLLFF.",".SFFFFFS."],
+ legs:{s:["..S...S.."],a:["..S..S..."],b:["...S..S.."]},
+ sh:[[0,7],[8,7]],ear:[8,2],arm:'F',hand:'F',eyes:[[2,2],[6,2]],lid:'F'},
+{n:'サングラスウパ',d:'無表情でクール。外鰓はゆーっくり波打つだけ。サングラスがときどきキラッと光る。',acc:'A',beam:'p',smoke:'m',gait:'walk',gags:['glint','sip','regen'],gy:1,my:3,gslow:true,
+ head:["..MMMMM..",".FFFFFFF.","MKKKFKKKM","MFFSSSFFM",".FFFFFFF."],body:[".FFLLLFF.",".SFLLLFS.",".SFFFFFS."],
+ legs:{s:["..FF.FF..","..SS.SS.."],a:["..FF..FF.","..S...SS."],b:[".FF..FF..",".SS..S..."]},
+ sh:[[0,6],[8,6]],ear:[8,2],arm:'F',hand:'F',eyes:[],lid:'F'},
+{n:'パーカーウパ',d:'フードの横から外鰓がはみ出ているパーカー姿。フードを引っぱったり、ぽわっと泡を吹いたり。',acc:'P',beam:'m',smoke:'p',gait:'walk',gags:['hoodtug','slowblink','bubble'],gy:1,my:3,
+ head:["..MMMMM..",".GGGGGGG.","GGKFFFKGG","MGFSSSFGM",".GGFFFGG."],body:[".GGGGGGG.",".GGpppGG.",".GGGGGGG."],
+ legs:{s:["..GG.GG..","..FF.FF.."],a:["..GG..GG.","..F...FF."],b:[".GG..GG..",".FF..F..."]},
+ sh:[[0,6],[8,6]],ear:[8,3],arm:'G',hand:'F',eyes:[[2,2],[6,2]],lid:'G'},
+{n:'もちウパ',d:'まん丸でシンプルなもち型。ぺたぺた左右に揺れて歩き、ときどきぷにっと潰れる。',acc:'A',beam:'p',smoke:'m',gait:'waddle',gags:['jiggle','bubble','slowblink'],gy:1,my:3,
+ head:["..MMMMM..",".FFFFFFF.","MFKFFFKFM","MFFSSSFFM"],body:[".FFFFFFF.","FFLLLLLFF",".SFFFFFS."],
+ legs:{s:["..S...S.."],a:["..S....S."],b:[".S....S.."]},
+ sh:[[0,5],[8,5]],ear:[8,2],arm:'F',hand:'F',eyes:[[2,2],[6,2]],lid:'F'},
+{n:'ミルキーウパ',d:'白ピンクのリューシ個体で目は金色。体の表面をうっすら光が走る、ちょっとレアな子。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['twinkle','slowblink','regen'],gy:1,my:3,tc:'L',
+ head:["..MMMMM..",".LLLLLLL.","MLOLLLOLM","MLLFFFLLM",".LLLLLLL."],body:[".LLWWWLL.",".FLWWWLF.",".FLLLLLF."],
+ legs:{s:["..LL.LL..","..FF.FF.."],a:["..LL..LL.","..F...FF."],b:[".LL..LL..",".FF..F..."]},
+ sh:[[0,6],[8,6]],ear:[8,2],arm:'L',hand:'L',eyes:[[2,2],[6,2]],lid:'L',shim:true},
+{n:'ミクロウパ',d:'ミキサーの上にちょこんと立つちびウパ。つまみが足元で、DJ卓が小さく見えるスケールギャグ。',acc:'P',beam:'m',smoke:'p',gait:'hop',gags:['lift','sip','regen'],gy:1,my:3,perch:true,
+ head:["..MMMMM..",".FFFFFFF.","MFKFFFKFM","MFFSSSFFM"],body:["..FFFFF..","..SFFFS.."],
+ legs:{s:["..S...S.."],a:["..S....S."],b:[".S....S.."]},
+ sh:[[0,4],[8,4]],ear:[8,2],arm:'F',hand:'F',eyes:[[2,2],[6,2]],lid:'F'},
+{n:'キャップウパ',d:'ピンクの体にミント色の外鰓、二色づかい。DJキャップのつばをクイッと直す。',acc:'M',beam:'p',smoke:'m',gait:'walk',gags:['captip','bubble','regen'],gy:2,my:3,gc:['M','Y','M'],
+ head:["..PPPPP..","AAPPPPPP.","WFKFFFKFW","WFFSSSFFW",".FFFFFFF."],body:[".FFLLLFF.",".SFMMMFS.",".SFFFFFS."],
+ legs:{s:["..FF.FF..","..SS.SS.."],a:["..FF..FF.","..S...SS."],b:[".FF..FF..",".SS..S..."]},
+ sh:[[0,6],[8,6]],ear:[8,2],arm:'F',hand:'F',eyes:[[2,2],[6,2]],lid:'F'}
 ];
 CH.forEach((c,i)=>{c.i=i;c.nh=c.head.length;c.nb=c.body.length;c.nl=c.legs.s.length;c.h=c.nh+c.nb+c.nl;});
 
@@ -142,7 +126,7 @@ function pose(S,beat){
  if(ch.gait==='float')P.yo+=1+Math.round(Math.sin(beat*Math.PI/2)+1);
  let gag=null,gname='';
  if(E.act==='gag'){[gname]=E.gag.split(':');gag=gname;if(gname==='float')P.yo+=Math.round(3*env(ph,dur,1.5));if(gname==='umbrella')P.yo=0;}
- P.cx=Math.round(P.cx);
+ P.cx=Math.round(P.cx);if(ch.perch&&P.cx>=28&&P.cx<=36)P.yo+=1;
  const x0=P.cx-4,ty=12-ch.h-P.yo;P.x0=x0;P.ty=ty;
  const shL=[x0+ch.sh[0][0],ty+ch.sh[0][1]],shR=[x0+ch.sh[1][0],ty+ch.sh[1][1]];
  const hand=(s,x,y)=>{P[s]=[x,y];};
@@ -198,6 +182,28 @@ function pose(S,beat){
   case 'beep':{P.antenna=q%2?'W':'A';P.hdx=(ch.tv&&q%2)?1:0;if(ch.tv)P.faceMode='static';else{hand('R',x0+5,ty);P.front.push([P.cx+4+(q%3),ty-1-(q%2),'A']);P.front.push([P.cx-4-(q%2),ty+1,'A']);}}break;
   case 'channel':{P.faceMode='channel';}break;
   case 'shiny':{const hx=x0+6,hy=ty+ch.nh-1;hand('R',hx,hy);P.front.push([hx+1,hy-1,(q%3===0)?'W':'A']);P.hdx=(Math.floor(ph/2)%2)?-1:1;if(q%8===0)P.front.push([hx+2,hy-2,'W']);}break;
+  case 'bubble':{const bx=x0+11,by=ty+1-Math.floor(ph*0.4);
+    if(ph>1&&ph<5.5)P.hdx=1;
+    if(ph>=1&&ph<2.5)P.front.push([bx,by,'W']);
+    else if(ph>=2.5&&ph<4.5){for(let i=0;i<2;i++)for(let j=0;j<2;j++)P.front.push([bx+i,by-1+j,'W']);}
+    else if(ph>=4.5&&ph<6){for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)if(i||j)P.front.push([bx+i,by-1+j,(i===-1&&j===-1)?'B':'W']);}
+    else if(ph>=6&&ph<6.6){const o=Math.floor((ph-6)*5)+2;P.front.push([bx-o,by-1,'W'],[bx+o,by-1,'W'],[bx,by-1-o,'W'],[bx,by-1+o,'W']);}}break;
+  case 'slowblink':{P.blink=(ph>1.5&&ph<3.5)||(ph>5&&ph<6.5);}break;
+  case 'regen':{if(ph>=0.5&&ph<3){P.R=[shR[0],shR[1]+1];}
+    else if(ph>=3&&ph<6){const g=(ph-3)/3;P.R=[shR[0],shR[1]+1+Math.round(g)];}
+    if(ph>=2.5&&ph<6&&P.R&&q%2)P.front.push([P.R[0]+1,P.R[1]-1,'W']);}break;
+  case 'sip':{const raise=env(ph,dur,1.2);if(raise>0){const hx=x0+5,hy=ty+ch.nh-1;hand('R',hx,hy);
+    P.front.push([hx+1,hy-1,'W'],[hx+2,hy-1,'W'],[hx+1,hy+1,'W'],[hx+2,hy+1,'W']);
+    P.front.push([hx+1,hy,'B']);if(ph<4)P.front.push([hx+2,hy,'B']);
+    if(ph>2&&ph<6&&Math.floor(ph)%2===0&&bf<0.4)P.hdy=1;}}break;
+  case 'glint':{if(ph>1&&ph<7){const gx=x0+1+(Math.floor(beat*2)%3)+(Math.floor(beat*2)%6>=3?4:0);P.front.push([gx,ty+P.hdy+2,'W']);}}break;
+  case 'twinkle':{for(let k=0;k<6;k++){if((q+k)%3===0){const xx=P.cx-4+Math.floor(hash(k*5.3+Math.floor(beat/2))*10)-1,yy=ty+Math.floor(hash(k*2.9+Math.floor(beat/2))*ch.h);P.front.push([xx,yy,'W']);}}}break;
+  case 'bubbles':{for(let k=0;k<4;k++){const u=((beat*0.45+k*0.27)%1);P.front.push([P.cx-3+k*2+Math.round(Math.sin(beat+k)),ty+3-Math.round(u*8),k%2?'W':'B']);}}break;
+  case 'hoodtug':{if(ph>1&&ph<6.5){hand('R',x0+8,ty+1);hand('L',x0,ty+1);P.hdy=1;}}break;
+  case 'captip':{if(ph>1&&ph<6){hand('R',x0+2,ty-1);if(ph>2&&ph<5)P.hdy=1;}}break;
+  case 'jiggle':{if(ph>0.5&&ph<7){P.hdy=q%2;P.hdx=(Math.floor(beat*2)%2)?1:-1;}hand('L',shL[0]-1,shL[1]+1);hand('R',shR[0]+1,shR[1]+1);}break;
+  case 'lift':{if(ph>1&&ph<6.5){hand('L',x0+3,ty-1);hand('R',x0+6,ty-1);P.hdy=q%2;
+    P.front.push([x0+4,ty-3,'W'],[x0+5,ty-3,'W'],[x0+4,ty-2,'W'],[x0+5,ty-2,'W']);}}break;
   case 'float':{hand('L',shL[0]-1,shL[1]+1);hand('R',shR[0]+1,shR[1]+1);}break;
   }}
  if(ch.robot&&!P.antenna)P.antenna=(half%2)?'A':'G';
@@ -235,10 +241,24 @@ function drawChar(S,P,beat){
   const blink=true;ch.eyes.forEach(([ex,ey])=>set(x0+P.hdx+ex,hy+P.hdy+ey,(Math.floor(beat*2)%3===0)?ch.lid:'W'));return;}
  rows(ch.legs[P.legs],x0,ty+ch.nh+ch.nb);
  rows(ch.body,x0,ty+ch.nh);
+ {const tr=ty+ch.nh+ch.nb-1,tx=x0+9,w=half%2,tc=ch.tc||'F';
+  set(tx-1,tr,tc);set(tx,tr,tc);set(tx+1,tr+w,tc);set(tx+2,tr+w,tc);
+  set(tx+3,tr+w-1,'S');set(tx+3,tr+w,'S');set(tx+3,tr+w+1,'S');}
  const hx=x0+P.hdx,hy=ty+P.hdy;
  rows(ch.head,hx,hy);
+ {const bf2=beat-Math.floor(beat),gc=ch.gc||['Y','Y','Y'];
+  for(const sd of [-1,1]){const bx=sd<0?hx-1:hx+9;
+   for(let k=0;k<3;k++){const y=hy+ch.gy+k;let L;
+    if(ch.gslow)L=1+(Math.floor(beat/2+k*0.5+(sd>0?0.5:0))%2);
+    else L=(bf2<0.28)?2:1+((half+k+(sd>0?1:0))%2);
+    set(bx,y,gc[k]);
+    if(L>=2)set(bx+sd,y+(k-1),gc[k]);
+    if(L>=2&&bf2<0.28&&!ch.gslow)set(bx+2*sd,y+(k-1)*2,'S');}}
+  if(ch.shim){const n=Math.floor(beat*3)%24;
+   for(let j=0;j<ch.nh+ch.nb;j++){const i=n-j;if(i<0||i>8)continue;const xx=x0+i,yy=ty+j;
+    if(xx>=0&&xx<W&&yy>=0&&yy<H&&fb[yy*W+xx]==='L')fb[yy*W+xx]='W';}}}
  const blink=((half+S.seed)%23)===0;
- if(blink)ch.eyes.forEach(([ex,ey])=>set(hx+ex,hy+ey,ch.lid));
+ if(blink||P.blink)ch.eyes.forEach(([ex,ey])=>set(hx+ex,hy+ey,ch.lid));
  if(ch.tv){let f=FACES[(Math.floor(beat/8)+S.seed)%FACES.length];const bl=beat%8;
   let mode=P.faceMode;if(!mode&&bl<0.5)mode='static';
   if(mode==='channel'){f=FACES[Math.floor(beat*2)%FACES.length];if(Math.floor(beat*4)%2===0)mode='static';else mode=null;}
