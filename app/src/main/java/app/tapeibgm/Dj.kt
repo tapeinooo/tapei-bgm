@@ -735,7 +735,8 @@ fun DjCharacter(
         tick.longValue // フレームごとに描き直す（再コンポーズはしない）
         val playingNow = playS.value
         scene.render(playingNow)
-        val cell = minOf(size.width / DW, size.height / DH).toInt().coerceAtLeast(1)
+        // 枠いっぱいより小さめのドット（枠の 6 割ほど）で、まわりは黒く空ける
+        val cell = (minOf(size.width / DW, size.height / DH) * 0.6f).toInt().coerceAtLeast(1)
         val ox = ((size.width - cell * DW) / 2f).toInt().toFloat()
         val oy = ((size.height - cell * DH) / 2f).toInt().toFloat()
         val fb = scene.fb
