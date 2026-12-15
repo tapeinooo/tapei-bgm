@@ -42,6 +42,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private class PoolUndo(val key: String, val prevSign: Int, val wasRated: Boolean)
 
@@ -69,6 +72,10 @@ private fun clearKey(key: String) {
     }
 }
 
+/** 日時（まだなら「まだ」） */
+private fun fmtTime(ms: Long): String =
+    if (ms <= 0L) "まだ" else SimpleDateFormat("M月d日 HH:mm", Locale.JAPAN).format(Date(ms))
+
 /** 設定は日本語（DotGothic16）。ホームだけが英語・Silkscreen */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) -> Unit) {
@@ -95,6 +102,12 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     val aiStatus by AiDj.status.collectAsState()
     val modelLine by AiDj.modelLine.collectAsState()
     val usageLine by AiDj.usageLine.collectAsState()
+    val libRev by AiLib.rev.collectAsState()
+    val tasteRev by AiTaste.rev.collectAsState()
+    val repRev by AiReport.rev.collectAsState()
+    val nameRev by AiDj.nameRev.collectAsState()
+    var aiMsg by remember { mutableStateOf("") }
+    var aiUndo by remember { mutableStateOf<AiItem?>(null) }
     val pvKey by Engine.previewKey.collectAsState()
     val np by Engine.state.collectAsState()
     var aiOn by remember { mutableStateOf(Prefs.aiOn) }
@@ -106,7 +119,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
 
     LaunchedEffect(Unit) { AiDj.refreshLine() }
     DisposableEffect(Unit) { onDispose { Engine.stopPreview() } }
-    LaunchedEffect(tab) { if (tab != 1) Engine.stopPreview() }
+    LaunchedEffect(tab) { if (tab != 1 && tab != 2) Engine.stopPreview() }
     LaunchedEffect(sleepEnd) {
         while (sleepEnd > 0L) {
             now = SystemClock.elapsedRealtime()
@@ -123,6 +136,13 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
         if (removed != null) {
             delay(6000)
             removed = null
+        }
+    }
+    LaunchedEffect(nameRev) { favs = Prefs.favorites() }
+    LaunchedEffect(aiUndo) {
+        if (aiUndo != null) {
+            delay(6000)
+            aiUndo = null
         }
     }
     LaunchedEffect(poolUndo) {
@@ -278,6 +298,33 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         }
                     }
 
+                    val tsum = if (tasteRev >= 0) AiTaste.summary else ""
+                    PxPanel("AIの好みの分析", accent = Pal.Amber) {
+                        if (tsum.isEmpty()) {
+                            Hint("まだ分析がありません。評価がたまると、AIが好みをまとめます。")
+                        } else {
+                            for (line in tsum.split("\n")) Text(line, color = Pal.Text, fontSize = 12.sp)
+                            Text("分析した日時：" + fmtTime(AiTaste.at), color = Pal.Muted, fontSize = 8.sp)
+                            val ex = AiTaste.explore
+                            if (ex.isNotEmpty()) Text("次に試すと良さそう：" + ex.joinToString("、"), color = Pal.Mint, fontSize = 8.sp)
+                        }
+                        PxChip("いま分析する", false, Pal.Amber) { aiMsg = AiDj.tasteNow() }
+                        if (aiMsg.isNotEmpty()) Hint(aiMsg, Pal.Amber)
+                        Hint("分析は目安です。あなたの評価がいつも先に効きます。")
+                    }
+
+                    val reps = if (repRev >= 0) AiReport.all() else emptyList()
+                    PxPanel("週のレポート", accent = Pal.Mint) {
+                        if (reps.isEmpty()) Hint("1週間ごとに、AIが好みの変化をまとめます。")
+                        for ((ri, rp) in reps.withIndex()) {
+                            Text(fmtTime(rp.at), color = Pal.Muted, fontSize = 8.sp)
+                            for (ln in rp.text.split("\n")) {
+                                Text(ln, color = if (ri == 0) Pal.Text else Pal.Muted, fontSize = if (ri == 0) 12.sp else 8.sp)
+                            }
+                        }
+                        PxChip("いま書く", false, Pal.Mint) { aiMsg = AiDj.reportNow() }
+                    }
+
                     if (!np.playing) Hint("試聴するには、ホームで再生してください。", Pal.Amber)
                     val liked = pool.filter { it.score > 0f }
                     val disliked = pool.filter { it.score < 0f }
@@ -350,9 +397,9 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                 }
 
                 2 -> {
-                    PxPanel("AIのDJ") {
+                    PxPanel("AI") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("AIのDJを使う", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text("AIを使う", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
                             PxSwitch(aiOn) {
                                 aiOn = it
                                 Prefs.aiOn = it
@@ -375,12 +422,70 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                                 .border(1.dp, Pal.Border)
                                 .padding(horizontal = 8.dp, vertical = 9.dp)
                         )
+                        Hint("AIは「好みの分析」と「新しい音づくり」にだけ使います。文字でお願いすることはできません。キーがなくても、ふだんどおり鳴ります。")
                     }
                     PxPanel("モデル", accent = Pal.Purple) {
                         Text(modelLine, color = Pal.Text, fontSize = 8.sp)
                         if (aiStatus.isNotEmpty()) Text("最後：$aiStatus", color = Pal.Muted, fontSize = 8.sp)
                         if (usageLine.isNotEmpty()) Text(usageLine, color = Pal.Muted, fontSize = 8.sp)
-                        Hint("モデルはDJが自動で選びます。大きいモデルはたまにだけ使います。")
+                        Hint("モデルはDJが自動で選びます。分析と音づくりには、良いモデルをたまにだけ使います。")
+                    }
+
+                    val lib = if (libRev >= 0) AiLib.designs() else emptyList()
+                    val setCount = if (libRev >= 0) AiLib.sets().size else 0
+                    val tRuns = if (tasteRev >= 0) AiTaste.runs else 0
+                    PxPanel("好みの分析", accent = Pal.Amber) {
+                        Text("分析した回数：${tRuns}回", color = Pal.Text, fontSize = 12.sp)
+                        Text("最後の分析：" + fmtTime(AiTaste.at), color = Pal.Muted, fontSize = 8.sp)
+                        PxChip("いま分析する", false, Pal.Amber) { aiMsg = AiDj.tasteNow() }
+                    }
+                    PxPanel("AIのネタ帳", accent = Pal.Mint) {
+                        Text("ネタ：${lib.size}個　セット案：${setCount}個", color = Pal.Text, fontSize = 12.sp)
+                        Text("最後に作った時刻：" + fmtTime(AiLib.lastMakeAt), color = Pal.Muted, fontSize = 8.sp)
+                        PxChip("いま作る", false, Pal.Mint) { aiMsg = AiDj.makeNow() }
+                        if (aiMsg.isNotEmpty()) Hint(aiMsg, Pal.Amber)
+                        if (!np.playing && lib.isNotEmpty()) Hint("試聴するには、ホームで再生してください。", Pal.Amber)
+                        val au = aiUndo
+                        if (au != null) {
+                            Row(
+                                Modifier.fillMaxWidth().background(Pal.Card2).border(1.dp, Pal.Border).padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("消しました：" + au.ja, color = Pal.Text, fontSize = 8.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconSq(Px.cross, Pal.Muted, { aiUndo = null })
+                                IconSq(Px.check, Pal.Mint, {
+                                    AiLib.restore(au)
+                                    aiUndo = null
+                                }, on = true)
+                            }
+                        }
+                        if (lib.isEmpty()) Hint("まだありません。AIがときどき、新しいパターンや音を作ります。")
+                        for (x in lib.reversed()) {
+                            val sign = if (rev >= 0) Learn.directSign(x.key) else 0
+                            AiItemRow(
+                                x, pvKey == x.key, sign,
+                                onPreview = { Engine.previewDesign(x.key) },
+                                onSign = { sg ->
+                                    val prev = Learn.directSign(x.key)
+                                    var g = 0
+                                    while (g < 6) {
+                                        val id = Learn.laneRecIdAny(x.key)
+                                        if (id == 0) break
+                                        Engine.undoRating(id)
+                                        g++
+                                    }
+                                    if (prev != sg) Engine.rateKey(x.key, sg)
+                                },
+                                onDelete = {
+                                    val d = AiLib.remove(x.num)
+                                    if (d != null) {
+                                        if (pvKey == x.key) Engine.stopPreview()
+                                        aiUndo = d
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -391,8 +496,8 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 IconSq(Px.play, Pal.Mint, { onPlaySeed(f.seed, f.ver, f.seg, f.mask) }, on = true, size = 34)
                                 Column(Modifier.weight(1f)) {
-                                    Text(f.title, color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(f.genre + " " + f.date, color = Pal.Muted, fontSize = 8.sp, maxLines = 1)
+                                    Text(if (f.name.isNotEmpty()) f.name else f.title, color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text((if (f.name.isNotEmpty()) f.title + " " else "") + f.genre + " " + f.date, color = Pal.Muted, fontSize = 8.sp, maxLines = 1)
                                 }
                                 IconSq(Px.cross, Pal.Muted, {
                                     val idx = favs.indexOfFirst { it.seed == f.seed && it.ver == f.ver && it.seg == f.seg }
@@ -430,7 +535,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         Hint("Silkscreen（Jason Kottke）と DotGothic16（Fontworks）は、SIL Open Font License 1.1 です。")
                     }
                     PxPanel("通信について", accent = Pal.Amber) {
-                        Hint("通信するのは、更新の確認と、AIのDJをオンにしたときだけです。キーはこの端末の中にだけ残ります。")
+                        Hint("通信するのは、更新の確認と、AIをオンにしたときだけです。AIには評価の記録と音のパターンだけを送ります。キーはこの端末の中にだけ残ります。")
                     }
                 }
             }
@@ -467,5 +572,23 @@ private fun PoolRow(
         IconSq(Px.thumb, Pal.Mint, { onSign(1) }, on = liked && item.rated, size = 28)
         IconSq(Px.thumb, Pal.Purple, { onSign(-1) }, on = !liked && item.rated, flipY = true, size = 28)
         if (item.rated) IconSq(Px.cross, Pal.Muted, onRemove, size = 28)
+    }
+}
+
+/** AIのネタ帳の 1 つ：試し聴き、名前、種類、LIKE / DISLIKE、✕（消す） */
+@Composable
+private fun AiItemRow(
+    x: AiItem, playing: Boolean, sign: Int,
+    onPreview: () -> Unit, onSign: (Int) -> Unit, onDelete: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        IconSq(if (playing) Px.stop else Px.play, Pal.Amber, onPreview, on = playing, size = 30)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(x.ja, color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("AI · " + AiLib.typeJa(x.type), color = Pal.Muted, fontSize = 8.sp, maxLines = 1)
+        }
+        IconSq(Px.thumb, Pal.Mint, { onSign(1) }, on = sign > 0, size = 28)
+        IconSq(Px.thumb, Pal.Purple, { onSign(-1) }, on = sign < 0, flipY = true, size = 28)
+        IconSq(Px.cross, Pal.Muted, onDelete, size = 28)
     }
 }

@@ -3,6 +3,7 @@ package app.tapeibgm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -35,8 +36,16 @@ object AiDj {
     private val EVENTS = setOf("breakdown", "strip", "revoice", "key", "kickalt", "tempo", "kick_only", "kick_click", "bass_only", "pulse", "sparse", "none")
     private val LANES = setOf("kick", "bass", "stab", "perc")
 
-    /** 3〜5 分ごとの呼び出し（エンジンが聞いている間じゅう呼ぶ。軽い判定だけ）。約 30 分ごとに大きな計画の呼び出し */
+    /**
+     * エンジンが聞いている間じゅう呼ぶ（軽い判定だけ）。
+     * v13：AI は「好みの分析」と「新しい素材の創造」にだけ使う（文字での要望は受けつけない）。
+     * v12 以前の流れでは、むかしの方向づけ（約 3〜5 分ごと）を残してある。
+     */
     fun tick(np: NowPlaying, r: Stream10Renderer) {
+        if (np.ver >= 13) {
+            tick13(np, r)
+            return
+        }
         if (!Prefs.aiOn || busy) return
         val now = System.currentTimeMillis()
         if (lastMs == 0L) {
@@ -46,31 +55,21 @@ object AiDj {
         }
         if (now - lastPlanMs >= PLAN_GAP_MS) {
             lastPlanMs = now
-            call(np, r, "", true, true)
+            call(np, r, true, true)
             return
         }
         if (now - lastMs >= gapMs) call(np, r)
     }
 
-    /** 評価・⏭ のあと（前の呼び出しから 20 秒以上あいていれば）。heavy なら良いモデルを使う */
+    /** 評価・⏭ のあと（前の呼び出しから 20 秒以上あいていれば）。heavy なら良いモデルを使う。v13 では何もしない */
     fun request(np: NowPlaying, r: Stream10Renderer, heavy: Boolean = false) {
+        if (np.ver >= 13) return
         if (!Prefs.aiOn || busy) return
         if (System.currentTimeMillis() - lastMs < 20_000L) return
-        call(np, r, "", heavy)
+        call(np, r, heavy)
     }
 
-    /** 「DJにひとこと」：自由な言葉を状態と一緒に送る（AI がオンでキーがあるときだけ） */
-    fun say(text: String, np: NowPlaying, r: Stream10Renderer) {
-        val t = text.trim().take(80)
-        if (t.isEmpty() || !Prefs.aiOn) return
-        if (busy) {
-            intent.value = "THINKING..."
-            return
-        }
-        call(np, r, t, true)
-    }
-
-    private fun call(np: NowPlaying, r: Stream10Renderer, userText: String = "", heavy: Boolean = false, planning: Boolean = false) {
+    private fun call(np: NowPlaying, r: Stream10Renderer, heavy: Boolean = false, planning: Boolean = false) {
         val key = Prefs.aiKey
         if (key.isEmpty()) {
             status.value = "NO API KEY"
@@ -80,7 +79,7 @@ object AiDj {
         lastMs = System.currentTimeMillis()
         gapMs = (180_000L + Random.nextInt(120_001))
         val prompt = try {
-            val o = buildState(np, userText)
+            val o = buildState(np)
             if (planning) o.put("planRequest", true)
             if (plan.isNotEmpty() && !planning) o.put("longTermPlan", plan)
             o.toString()
@@ -90,7 +89,6 @@ object AiDj {
         }
         scope.launch {
             try {
-                if (userText.isNotEmpty()) intent.value = "THINKING..."
                 val res = askAuto(key, prompt, heavy)
                 val text = res.first
                 val sf = Engine.sleepFrac()
@@ -111,6 +109,576 @@ object AiDj {
             }
         }
     }
+
+    // ---- v13：好みの分析・新しい素材の創造 ----
+    @Volatile private var liveR: Stream10Renderer? = null
+    @Volatile private var lastCheck = 0L
+    @Volatile private var retryAt = 0L
+    @Volatile private var nextGapMin = 20f + Random.nextInt(21)
+    @Volatile private var activeSet: AiItem? = null
+    @Volatile private var setStep = 0
+    @Volatile private var setNextAt = 0L
+
+    /** ホームの AI の行に、短い英語を 2 分だけ出す */
+    private fun flash(msg: String) {
+        intent.value = msg
+        scope.launch {
+            delay(120_000L)
+            if (intent.value == msg) intent.value = ""
+        }
+    }
+
+    private fun tick13(np: NowPlaying, r: Stream10Renderer) {
+        liveR = r
+        r.syncAi()
+        stepSet(r)
+        stepArc(r)
+        val now = System.currentTimeMillis()
+        if (now - lastAb >= 15_000L) {
+            lastAb = now
+            r.auditionCheck()
+        }
+        if (!Prefs.aiOn) return
+        if (Prefs.rawGet("ai_first_use") == null) Prefs.rawPut("ai_first_use", now.toString())
+        if (busy) return
+        if (now - lastCheck < 20_000L) return
+        lastCheck = now
+        if (Prefs.aiKey.isEmpty()) return
+        if (pendingNames.isNotEmpty()) {
+            pumpNames()
+            return
+        }
+        if (now < retryAt) return
+        if (tasteDue(now)) {
+            runTaste()
+            return
+        }
+        if (arcDue(now)) {
+            runArc()
+            return
+        }
+        if (reportDue(now)) {
+            runReport()
+            return
+        }
+        if (makeDue(now)) runMake()
+    }
+
+    @Volatile private var lastAb = 0L
+
+    // ---- v13：60 分のセット案（アーク） ----
+    private class Wp(val minute: Int, val mood: Int, val flavour: Int, val energy: Float, val bpm: Float, val label: String)
+
+    /** ホームの STATUS に出す 1 行（例「SET 23/60 MIN · RISING」） */
+    val arcLine = MutableStateFlow("")
+    @Volatile private var arc: List<Wp>? = null
+    @Volatile private var arcStartListen = 0f
+    @Volatile private var arcApplied = -1
+    @Volatile private var arcRetryAt = 0L
+
+    private fun arcDue(now: Long): Boolean {
+        if (now < arcRetryAt) return false
+        if (arc == null) return true
+        return Learn.listenMinutes() - arcStartListen >= 60f
+    }
+
+    private fun parseArc(text: String): List<Wp>? {
+        val o = AiLib.jsonOf(text) ?: return null
+        val a = o.optJSONArray("waypoints") ?: return null
+        val out = ArrayList<Wp>()
+        for (i in 0 until minOf(a.length(), 10)) {
+            val w = a.optJSONObject(i) ?: continue
+            val mi = Req10.idOf(w.optString("mood", ""))
+            val fi = Fl10.ids.indexOf(w.optString("flavour", ""))
+            if (mi !in 1..4 || fi < 0) continue
+            val en = w.optDouble("energy", 0.5).toFloat()
+            val bp = w.optDouble("bpm", -1.0).toFloat()
+            val lb = w.optString("label", "").uppercase().filter { (it in 'A'..'Z') || it == ' ' }.trim().take(8)
+            out.add(
+                Wp(
+                    w.optInt("minute", 0).coerceIn(0, 60), mi, fi, if (en.isNaN()) 0.5f else en.coerceIn(0f, 1f),
+                    if (bp.isNaN() || bp <= 0f) -1f else bp.coerceIn(116f, 129f), lb
+                )
+            )
+        }
+        if (out.size < 3) return null
+        out.sortBy { it.minute }
+        return out
+    }
+
+    private fun runArc() {
+        val key = Prefs.aiKey
+        if (key.isEmpty()) return
+        busy = true
+        val prompt = try {
+            val o = JSONObject()
+            o.put("task", "set_arc")
+            o.put("context", Ctx.label(Ctx.now()))
+            val t = JSONObject()
+            t.put("summary", AiTaste.summary)
+            t.put("explore", JSONArray(AiTaste.explore))
+            val sm = Learn.summary()
+            t.put("likes", JSONArray(sm.first))
+            t.put("dislikes", JSONArray(sm.second))
+            o.put("taste", t)
+            val fl = JSONArray()
+            for (i in 0 until Fl10.N) fl.put(Fl10.ids[i] + " = " + Fl10.ja[i])
+            o.put("flavours", fl)
+            o.put("instruction", ARC_INSTR)
+            o.toString()
+        } catch (e: Exception) {
+            busy = false
+            return
+        }
+        scope.launch {
+            try {
+                val res = askAuto(key, prompt, true, 0.8)
+                val w = parseArc(res.first)
+                if (w != null) {
+                    arcStartListen = Learn.listenMinutes()
+                    arcApplied = -1
+                    arc = w
+                    status.value = stamp() + " 60分のセット案 OK"
+                } else {
+                    arcRetryAt = System.currentTimeMillis() + 10L * 60_000L
+                    status.value = stamp() + " セット案：返事が読めませんでした"
+                }
+            } catch (e: Exception) {
+                arcRetryAt = System.currentTimeMillis() + 10L * 60_000L
+                status.value = stamp() + " セット案：失敗 " + (e.message ?: "つながりません").take(60)
+            } finally {
+                refreshLine()
+                busy = false
+            }
+        }
+    }
+
+    /** セット案の道しるべを、時間が来たら 1 つずつ やさしく流れに渡す（ふつうの方向づけ `d` と同じ形でログに入る。おまかせのときだけムードが動く） */
+    private fun stepArc(r: Stream10Renderer) {
+        val a = arc ?: return
+        val pos = Learn.listenMinutes() - arcStartListen
+        var idx = -1
+        for (i in a.indices) if (a[i].minute <= pos) idx = i
+        if (idx < 0) return
+        val w = a[idx]
+        if (idx != arcApplied) {
+            arcApplied = idx
+            val f = FloatArray(Fl10.N) { 0.04f }
+            f[w.flavour] = 0.72f
+            var sum = 0f
+            for (v in f) sum += v
+            for (i in f.indices) f[i] /= sum
+            val d = Dir10(0, "d")
+            d.flav = f
+            d.rm = w.mood
+            if (w.bpm > 0f) d.bpm = w.bpm
+            d.dens = if (w.energy < 0.35f) 0 else if (w.energy < 0.7f) 1 else 2
+            r.queue(d)
+        }
+        var label = w.label
+        if (label.isEmpty()) {
+            val nx = if (idx + 1 < a.size) a[idx + 1] else null
+            label = if (nx != null && nx.energy > w.energy + 0.1f) "RISING" else if (nx != null && nx.energy < w.energy - 0.1f) "EASING" else "STEADY"
+        }
+        arcLine.value = "SET " + pos.toInt().coerceIn(0, 60) + "/60 MIN · " + label
+    }
+
+    // ---- v13：お気に入りの名前（軽いモデル） ----
+    class NameJob(val seed: Long, val ver: Int, val seg: Int, val prompt: String)
+
+    private val pendingNames = java.util.concurrent.ConcurrentLinkedQueue<NameJob>()
+
+    /** 名前が付いたら増える印（設定の「保存」が見る） */
+    val nameRev = MutableStateFlow(0)
+
+    /** ★ を押したとき：そのときの組み合わせから、短い日本語の名前を AI に付けてもらう（仮の名前はすでに付いている） */
+    fun nameFavorite(seed: Long, ver: Int, seg: Int, np: NowPlaying) {
+        if (!Prefs.aiOn || Prefs.aiKey.isEmpty()) return
+        val prompt = try {
+            val o = JSONObject()
+            o.put("task", "favorite_title")
+            val sn = JSONObject()
+            sn.put("flavour", Fl10.nameOf(np.flavW))
+            sn.put("bpm", np.bpm)
+            sn.put("key", np.keyName)
+            sn.put("timeOfDay", Ctx.bucketJa[Ctx.bucket(Ctx.now())])
+            sn.put("context", Ctx.label(Ctx.now()))
+            val ls = JSONArray()
+            for (l in np.lanes) if (l.on) ls.put(Names10.ja(l.key))
+            sn.put("playing", ls)
+            o.put("snapshot", sn)
+            o.put("instruction", NAME_INSTR)
+            o.toString()
+        } catch (e: Exception) {
+            return
+        }
+        pendingNames.add(NameJob(seed, ver, seg, prompt))
+        pumpNames()
+    }
+
+    private fun pumpNames() {
+        if (busy) return
+        val key = Prefs.aiKey
+        if (key.isEmpty()) return
+        val job = pendingNames.poll() ?: return
+        busy = true
+        scope.launch {
+            try {
+                val res = askAuto(key, job.prompt, false, 0.9)
+                val o = AiLib.jsonOf(res.first)
+                val t = if (o != null) AiNames.clean(o.optString("title", "")) else ""
+                if (t.isNotEmpty()) {
+                    Prefs.setFavName(job.seed, job.ver, job.seg, t)
+                    nameRev.value = nameRev.value + 1
+                }
+            } catch (e: Exception) {
+                // 仮の名前のまま
+            } finally {
+                refreshLine()
+                busy = false
+            }
+        }
+    }
+
+    // ---- v13：週のレポート ----
+    private fun reportDue(now: Long): Boolean {
+        AiReport.loadState()
+        val first = Prefs.rawGet("ai_first_use")?.toLongOrNull() ?: return false
+        val base = if (AiReport.lastAt() > 0L) AiReport.lastAt() else first
+        return now - base >= 7L * DAY_MS
+    }
+
+    /** 画面の「いま書く」 */
+    fun reportNow(): String {
+        if (!Prefs.aiOn) return "AIがオフです"
+        if (Prefs.aiKey.isEmpty()) return "キーがありません"
+        if (busy) return "いま実行中です"
+        runReport()
+        return ""
+    }
+
+    private fun runReport() {
+        val key = Prefs.aiKey
+        if (key.isEmpty()) return
+        busy = true
+        val prompt = try {
+            val o = JSONObject()
+            o.put("task", "weekly_report")
+            val wk = Usage.peekWeek()
+            val top = JSONArray()
+            for (p in wk.top) top.put(JSONObject().put("sound", Names10.ja(p.first)).put("minutes", Math.round(p.second)))
+            o.put("mostListened", top)
+            val fr = JSONArray()
+            for (k in wk.fresh) fr.put(Names10.ja(k))
+            o.put("newSoundsTried", fr)
+            val ai = JSONObject()
+            ai.put("inLibrary", AiLib.designs().size)
+            ai.put("added", AiLib.addedTotal - AiReport.baseAdded)
+            ai.put("kept", AiLib.keptTotal - AiReport.baseKept)
+            ai.put("retired", AiLib.retiredTotal - AiReport.baseRetired)
+            o.put("aiItems", ai)
+            o.put("tasteNow", AiTaste.summary)
+            o.put("tasteBefore", Prefs.rawGet("ai_prev_sum") ?: "")
+            val old = AiReport.all()
+            if (old.isNotEmpty()) o.put("previousReport", old[0].text)
+            o.put("instruction", REPORT_INSTR)
+            o.toString()
+        } catch (e: Exception) {
+            busy = false
+            return
+        }
+        scope.launch {
+            try {
+                val res = askAuto(key, prompt, true, 0.7)
+                val o = AiLib.jsonOf(res.first)
+                val t = o?.optString("report", "")?.trim()?.take(500) ?: ""
+                if (t.isNotEmpty()) {
+                    AiReport.add(t, AiLib.addedTotal, AiLib.keptTotal, AiLib.retiredTotal)
+                    Usage.commitWeek()
+                    Prefs.rawPut("ai_prev_sum", AiTaste.summary)
+                    flash("WEEKLY REPORT")
+                    status.value = stamp() + " 週のレポート OK"
+                } else {
+                    retryAt = System.currentTimeMillis() + 30L * 60_000L
+                    status.value = stamp() + " 週のレポート：返事が読めませんでした"
+                }
+            } catch (e: Exception) {
+                retryAt = System.currentTimeMillis() + 30L * 60_000L
+                status.value = stamp() + " 週のレポート：失敗 " + (e.message ?: "つながりません").take(60)
+            } finally {
+                refreshLine()
+                busy = false
+            }
+        }
+    }
+
+    private const val ARC_INSTR =
+        "Plan a 60-minute set arc for a calm minimal techno BGM generator (no melodies). Reply with ONLY one JSON object: " +
+            "{\"name\":\"<=12 chars Japanese\",\"waypoints\":[{\"minute\":0-60,\"mood\":\"focus|groove|chill|deep\",\"flavour\":\"<flavour id>\",\"energy\":0.0-1.0,\"bpm\":116-129,\"label\":\"RISING|PEAK|EASING|DEEP|STEADY|CALM\"}]}. " +
+            "Use 4 to 8 waypoints sorted by minute, the first at minute 0. Respect the listener's taste, especially for the current context (time of day, weekday or weekend). " +
+            "Change energy gradually and keep bpm steps small (at most 3 per step). No other text."
+
+    private const val NAME_INSTR =
+        "Give this moment of a calm minimal techno BGM a short, cool, evocative Japanese title of at most 10 characters (no quotes, no English). " +
+            "Reply with ONLY one JSON object: {\"title\":\"...\"}."
+
+    private const val REPORT_INSTR =
+        "Write a short weekly report for the listener in simple, friendly Japanese (4 to 6 short lines separated by newline): the most listened sounds, how their taste changed " +
+            "(compare tasteBefore and tasteNow), the new sounds they tried, and how many AI-made items were kept or retired. " +
+            "Reply with ONLY one JSON object: {\"report\":\"...\"}. No other text."
+
+    /** 評価が約 10 件たまったら（最後の分析から 15 分以上）。または 1 日に 1 回。初めては 5 件から */
+    private fun tasteDue(now: Long): Boolean {
+        AiTaste.ensure()
+        if (Learn.recCount() < 3) return false
+        val newN = Learn.ratingCount() - AiTaste.lastCount
+        if (AiTaste.at == 0L) return newN >= 5
+        val since = now - AiTaste.at
+        return (newN >= 10 && since >= 15L * 60_000L) || (newN >= 1 && since >= DAY_MS)
+    }
+
+    /** 聞いた時間で 20〜40 分ごと。ネタ帳が少ない・3 日 新しいものがないときは早める */
+    private fun makeDue(now: Long): Boolean {
+        AiLib.loadState()
+        val lm = Learn.listenMinutes()
+        val last = AiLib.lastMakeListen
+        if (last < 0f || last > lm) return lm >= 5f
+        if (lm - last >= nextGapMin) return true
+        val nb = AiLib.newestBorn()
+        val stale = AiLib.designs().size < 8 || (nb > 0L && now - nb > 3L * DAY_MS)
+        return stale && lm - last >= 8f
+    }
+
+    /** 画面の「いま分析する」。始められなければ理由を返す */
+    fun tasteNow(): String {
+        if (!Prefs.aiOn) return "AIがオフです"
+        if (Prefs.aiKey.isEmpty()) return "キーがありません"
+        if (busy) return "いま実行中です"
+        if (Learn.recCount() < 1) return "まだ評価がありません"
+        runTaste()
+        return ""
+    }
+
+    /** 画面の「いま作る」 */
+    fun makeNow(): String {
+        if (!Prefs.aiOn) return "AIがオフです"
+        if (Prefs.aiKey.isEmpty()) return "キーがありません"
+        if (busy) return "いま実行中です"
+        runMake()
+        return ""
+    }
+
+    private fun runTaste() {
+        val key = Prefs.aiKey
+        if (key.isEmpty()) return
+        busy = true
+        val countNow = Learn.ratingCount()
+        val prompt = try {
+            buildTastePrompt()
+        } catch (e: Exception) {
+            busy = false
+            return
+        }
+        status.value = stamp() + " 好みを分析中…"
+        scope.launch {
+            try {
+                val res = askAuto(key, prompt, true, 0.4)
+                val parsed = AiTaste.parse(res.first)
+                if (parsed != null) {
+                    AiTaste.apply(parsed, countNow)
+                    liveR?.queue(Learn.snapshotDir(true))
+                    liveR?.noteAiEvent(2)
+                    flash("TASTE UPDATED")
+                    status.value = stamp() + " 好みの分析 OK"
+                } else {
+                    retryAt = System.currentTimeMillis() + 10L * 60_000L
+                    status.value = stamp() + " 好みの分析：返事が読めませんでした"
+                }
+            } catch (e: Exception) {
+                retryAt = System.currentTimeMillis() + 10L * 60_000L
+                status.value = stamp() + " 好みの分析：失敗 " + (e.message ?: "つながりません").take(60)
+            } finally {
+                refreshLine()
+                busy = false
+            }
+        }
+    }
+
+    private fun runMake() {
+        val key = Prefs.aiKey
+        if (key.isEmpty()) return
+        busy = true
+        val prompt = try {
+            buildMakePrompt()
+        } catch (e: Exception) {
+            busy = false
+            return
+        }
+        status.value = stamp() + " 新しい素材を考え中…"
+        scope.launch {
+            try {
+                val res = askAuto(key, prompt, true, 1.0)
+                val made = AiLib.parseNew(res.first)
+                if (made != null) {
+                    val added = AiLib.add(made.designs)
+                    val ms = made.set
+                    var setAdded: AiItem? = null
+                    if (ms != null) {
+                        val l = AiLib.add(listOf(ms))
+                        if (l.isNotEmpty()) setAdded = l[0]
+                    }
+                    AiLib.noteMade(Learn.listenMinutes())
+                    nextGapMin = 20f + Random.nextInt(21)
+                    if (added.isNotEmpty()) flash("NEW PATTERN ADDED") else if (setAdded != null) flash("NEW SET IDEA")
+                    if (setAdded != null) startSet(setAdded)
+                    status.value = stamp() + " ネタ帳 +" + added.size + (if (setAdded != null) "・セット案 +1" else "")
+                } else {
+                    retryAt = System.currentTimeMillis() + 10L * 60_000L
+                    status.value = stamp() + " 新しい素材：返事が読めませんでした"
+                }
+            } catch (e: Exception) {
+                retryAt = System.currentTimeMillis() + 10L * 60_000L
+                status.value = stamp() + " 新しい素材：失敗 " + (e.message ?: "つながりません").take(60)
+            } finally {
+                refreshLine()
+                busy = false
+            }
+        }
+    }
+
+    private fun startSet(s: AiItem) {
+        activeSet = s
+        setStep = 0
+        setNextAt = 0L
+    }
+
+    /** セット案：決めた時間ごとに、味とムードの目標を 1 つずつ流れに渡す（ふつうの方向づけと同じ形で、ログに入る） */
+    private fun stepSet(r: Stream10Renderer) {
+        val s = activeSet ?: return
+        val now = System.currentTimeMillis()
+        if (now < setNextAt) return
+        val st = s.steps
+        if (st == null || setStep >= st.size) {
+            activeSet = null
+            return
+        }
+        val x = st[setStep]
+        val f = FloatArray(Fl10.N) { 0.04f }
+        f[x[0].coerceIn(0, Fl10.N - 1)] = 0.72f
+        var sum = 0f
+        for (v in f) sum += v
+        for (i in f.indices) f[i] /= sum
+        val d = Dir10(0, "d")
+        d.flav = f
+        d.rm = x[1]
+        r.queue(d)
+        setNextAt = now + x[2] * 60_000L
+        setStep++
+    }
+
+    private fun catalogue(): JSONArray {
+        val a = JSONArray()
+        for (i in Fl10.kickJa.indices) a.put("K$i " + Fl10.kickEn[i] + " / " + Fl10.kickJa[i])
+        for (i in Fl10.bassJa.indices) a.put("B$i " + Fl10.bassEn[i] + " / " + Fl10.bassJa[i])
+        for (i in Fl10.stabJa.indices) a.put("S$i " + Fl10.stabEn[i] + " / " + Fl10.stabJa[i])
+        for (i in Fl10.kindJa.indices) a.put("P$i " + Fl10.kindEn[i] + " / " + Fl10.kindJa[i])
+        for (x in AiLib.designs()) a.put(x.key + " " + x.name + " / " + x.ja + " (AI made, base " + x.base + ")")
+        return a
+    }
+
+    private fun buildTastePrompt(): String {
+        val o = JSONObject()
+        o.put("task", "taste_analysis")
+        o.put("ratingHistory", Learn.historyForTaste(120))
+        o.put("currentContext", Ctx.label(Ctx.now()))
+        o.put("localPairScores", Learn.pairSummary())
+        o.put("designCatalogue", catalogue())
+        val fl = JSONArray()
+        for (i in 0 until Fl10.N) fl.put(Fl10.ids[i] + " = " + Fl10.ja[i])
+        o.put("flavours", fl)
+        if (AiTaste.summary.isNotEmpty()) o.put("previousSummary", AiTaste.summary)
+        o.put("instruction", TASTE_INSTR)
+        return o.toString()
+    }
+
+    private fun buildMakePrompt(): String {
+        val o = JSONObject()
+        o.put("task", "create_new_material")
+        o.put("context", Ctx.label(Ctx.now()))
+        val t = JSONObject()
+        t.put("summary", AiTaste.summary)
+        t.put("explore", JSONArray(AiTaste.explore))
+        val sm = Learn.summary()
+        t.put("likes", JSONArray(sm.first))
+        t.put("dislikes", JSONArray(sm.second))
+        o.put("taste", t)
+        val have = JSONArray()
+        for (x in AiLib.all()) have.put(x.type + ":" + x.name)
+        o.put("alreadyInLibrary", have)
+        val cat = JSONObject()
+        val ks = JSONArray()
+        for (i in Fl10.kickJa.indices) ks.put(
+            "K$i " + Fl10.kickEn[i] + " pitch=" + Fl10.kickF0[i] + " pitchEnd=" + Fl10.kickF1[i] + " decay=" + Fl10.kickDec[i] +
+                " tau=" + Fl10.kickTau[i] + " click=" + Fl10.kickClk[i] + " drive=" + Fl10.kickDrv[i]
+        )
+        cat.put("kicks", ks)
+        val bs = JSONArray()
+        for (i in Fl10.bassJa.indices) bs.put(
+            "B$i " + Fl10.bassEn[i] + " top=" + Fl10.bTop[i] + " low=" + Fl10.bLo[i] + " attack=" + Fl10.bAd[i] + " decay=" + Fl10.bCd[i] +
+                " length=" + Fl10.bLen[i] + " patterns=" + Catalog10.bassPatterns(i).take(2).joinToString(",") + " (r=root f=5th o=octave b=b7 s=soft root)"
+        )
+        cat.put("basses", bs)
+        val ss = JSONArray()
+        for (i in Fl10.stabJa.indices) ss.put(
+            "S$i " + Fl10.stabEn[i] + " chord=" + Fl10.sIv[i].joinToString(",") + " top=" + Fl10.sTop[i] + " decay=" + Fl10.sDec[i] +
+                " fade=" + Fl10.sFd[i] + " q=" + Fl10.sQ[i]
+        )
+        cat.put("stabs", ss)
+        cat.put("stabRhythms", JSONArray(Catalog10.stabPatterns()))
+        val ps = JSONArray()
+        for (i in Fl10.kindJa.indices) ps.put(
+            "P$i " + Fl10.kindEn[i] + " maxHits=" + AiLib.maxHitsOf(i) + " patterns=" + Catalog10.percPatterns(i).take(3).joinToString(",")
+        )
+        cat.put("percussion", ps)
+        cat.put("patternChars", "16 steps: x=hit(82) X=accent(112) g=ghost(46) .=rest")
+        o.put("catalogue", cat)
+        val fl = JSONArray()
+        for (i in 0 until Fl10.N) fl.put(Fl10.ids[i])
+        o.put("flavourIds", fl)
+        o.put("instruction", MAKE_INSTR)
+        return o.toString()
+    }
+
+    private const val TASTE_INSTR =
+        "You analyse the taste of a listener of an endless calm minimal techno BGM generator (no melodies). " +
+            "ratingHistory is newest first: each entry has target (a design key from designCatalogue, OVERALL or SKIP), value (+1 like, -1 dislike), " +
+            "the combo that was playing (designs, flavour, mood, bpm, density) and minutesAgoListened. OVERALL is a soft signal and SKIP is a tiny negative one. " +
+            "Reply with ONLY one JSON object with exactly these keys: " +
+            "{\"summary\":\"2-4 short lines of simple Japanese separated by newline, what the listener seems to like and dislike\"," +
+            "\"designBias\":{\"<key from designCatalogue>\":0.5-1.8}," +
+            "\"flavourBias\":{\"<flavour id>\":0.5-1.8}," +
+            "\"moodHints\":{\"focus|groove|chill|deep\":0.5-1.8}," +
+            "\"bpmPref\":{\"slow|midLow|midHigh|fast\":0.5-1.8}," +
+            "\"densityPref\":{\"sparse|mid|full\":0.5-1.8}," +
+            "\"explore\":[\"up to 5 short Japanese ideas of what to try next\"]}. " +
+            "Entries whose target starts with IMPLICIT: are weak behavioural signals (skipfast = pressed NEXT within 30 seconds, vollow = volume lowered, pause, resume = came back after a pause, longlisten = listened 5+ minutes to the same combination) and count much less than explicit ratings. " +
+            "Every entry has a context (weekday or weekend, and time of day). localPairScores shows combinations the app already learned. " +
+            "Optionally also return \"pairBias\":{\"<designKey>+<designKey>\":0.5-1.6} for good or bad combinations (kick+bass, bass+stab, or two percussion keys, e.g. \"K3+B2\"), " +
+            "and \"contextHints\":{\"morning|day|evening|night|lateNight|weekday|weekend\":{\"flavourBias\":{...},\"moodHints\":{...},\"designBias\":{...}}} only where the history shows a time-of-day or weekday/weekend pattern. " +
+            "1.0 is neutral. Be gentle: stay near 1.0 unless the evidence is strong, never contradict explicit design ratings, and include only keys you have evidence for. No other text."
+
+    private const val MAKE_INSTR =
+        "Invent NEW material for a calm minimal techno BGM generator (no melodies, no lead sounds). Make fresh small variations of the patterns and sound parameters in the catalogue, " +
+            "in line with the listener's taste (taste, likes, dislikes) but also try some contrast. Avoid copying alreadyInLibrary. " +
+            "Reply with ONLY one JSON object: {\"items\":[3 to 6 items],\"setIdea\":{...}}. Item shapes: " +
+            "percussion {\"type\":\"perc\",\"name\":\"<=12 ASCII capitals\",\"ja\":\"<=12 chars Japanese name\",\"kind\":0-13,\"steps\":[16 velocities 0-127] OR \"euclid\":{\"k\":1-9,\"n\":8|16,\"rot\":0-15},\"decay\":0.6-1.6,\"pitch\":0.7-1.5,\"tone\":0.7-1.4}; " +
+            "bass {\"type\":\"bass\",\"name\",\"ja\",\"base\":0-15,\"steps\":[16 velocities 0-127],\"notes\":[16 semitone offsets, each only 0, 7, 10 or 12],\"top\":250-1300,\"low\":60-160,\"attack\":0.08-1.0,\"decay\":0.06-0.8,\"length\":0.5-8}; " +
+            "stab {\"type\":\"stab\",\"name\",\"ja\",\"base\":0-8,\"steps\":[16 velocities 0-127, 1-8 hits],\"chord\":[semitones above the root, minor 7 / 9 / 11 or sus: from 0,2,3,5,7,10,12,14,15,17,19; 3-6 notes starting at 0],\"top\":1200-4800,\"decay\":0.08-0.4,\"fade\":0.05-0.25,\"q\":0.2-0.65}; " +
+            "kick {\"type\":\"kick\",\"name\",\"ja\",\"base\":0-15,\"pitch\":60-220,\"pitchEnd\":0-6,\"decay\":0.08-0.55,\"tau\":0.008-0.09,\"click\":0-20,\"drive\":0-0.7}. " +
+            "Optional setIdea: {\"name\",\"ja\",\"steps\":[{\"flavour\":\"<flavourIds>\",\"mood\":\"focus|groove|chill|deep\",\"minutes\":3-12}]} with 2-6 steps, about 20-30 minutes in total. " +
+            "You may make two close variants of one idea for an A/B audition: give both items the same short \"group\" string and \"variant\":\"A\" or \"B\" (at most 2 pairs per reply); the better-liked one is kept. " +
+            "Sparse, groovy patterns are better than busy ones: at most 3 hits for rim/snap/bell/tick, 4 for clap/metal, 6 for tom/conga/hand/wood, 9 otherwise. " +
+            "Keep every value inside its range; omit a parameter to leave it at its base value. No other text."
 
     private fun stamp(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
 
@@ -287,7 +855,7 @@ object AiDj {
     private class ModelEx(val kind: Int, msg: String) : RuntimeException(msg)
 
     /** 良いモデルから（heavy）または軽いモデルから順に、最大 4 回まで試す。音は止めない（IO スレッドで） */
-    private fun askAuto(key: String, prompt: String, heavy: Boolean): Pair<String, String> {
+    private fun askAuto(key: String, prompt: String, heavy: Boolean, temp: Double = 0.9): Pair<String, String> {
         loadCool()
         val all = models(key)
         val tiers = if (heavy) intArrayOf(0, 1, 2) else intArrayOf(2, 1)
@@ -299,7 +867,7 @@ object AiDj {
             if (tries >= 4) break
             tries++
             try {
-                val text = ask(key, m, prompt, tierOf(m) == 0)
+                val text = ask(key, m, prompt, tierOf(m) == 0, temp)
                 lastModel = m
                 recordUse(m)
                 return Pair(text, m)
@@ -314,13 +882,13 @@ object AiDj {
         throw RuntimeException(lastErr)
     }
 
-    private fun ask(key: String, model: String, prompt: String, slow: Boolean): String {
+    private fun ask(key: String, model: String, prompt: String, slow: Boolean, temp: Double = 0.9): String {
         val body = JSONObject()
         body.put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
         val gc = JSONObject()
         val gemma = model.startsWith("gemma-")
         if (!gemma) gc.put("responseMimeType", "application/json")
-        gc.put("temperature", 0.9)
+        gc.put("temperature", temp)
         if (model.contains("2.5") && model.contains("flash")) gc.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         body.put("generationConfig", gc)
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
@@ -328,7 +896,7 @@ object AiDj {
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 10_000
-            c.readTimeout = if (slow) 45_000 else 25_000
+            c.readTimeout = if (slow) 60_000 else 25_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("x-goog-api-key", key)
@@ -375,7 +943,7 @@ object AiDj {
         }
     }
 
-    private fun buildState(np: NowPlaying, userText: String = ""): JSONObject {
+    private fun buildState(np: NowPlaying): JSONObject {
         val o = JSONObject()
         if (np.ver >= 11) {
             val rq = JSONObject()
@@ -385,7 +953,6 @@ object AiDj {
             if (sf >= 0f) rq.put("sleepTimerLeftFraction", Math.round(sf * 100f) / 100.0)
             o.put("request", rq)
         }
-        if (userText.isNotEmpty()) o.put("userRequest", userText)
         val fl = JSONObject()
         for (i in 0 until Fl10.N) if (i < np.flavW.size && np.flavW[i] > 0.02f) fl.put(Fl10.ids[i], Math.round(np.flavW[i] * 100f) / 100.0)
         o.put("flavourWeights", fl)
@@ -436,9 +1003,8 @@ object AiDj {
         "You are the DJ brain of a calm minimal techno BGM generator. Rules: no melodies; sparse moments (kick only, single pulse, bass only) are good; " +
             "respect the user's likes and dislikes (userLikes, userDislikes, biasFactor) but keep about a quarter of your choices exploratory and never lock into one sound; " +
             "change things gradually. Reply with ONLY one JSON object, exactly this shape and no other keys: " +
-            "{\"intent\":\"very short simple English phrase (<=5 words)\",\"flavourTarget\":{\"<flavour id>\":0.0-1.0,...},\"bpmTarget\":116-129,\"swapLanes\":[\"kick|bass|stab|perc\"],\"preferDesigns\":[\"K3\"],\"avoidDesigns\":[\"B2\"],\"event\":\"one of available.events\",\"density\":\"sparse|mid|full\",\"levelAdjust\":{\"kick|bass|stab|perc\":0.4-1.4},\"requestMode\":\"focus|groove|chill|deep|sleep\",\"reply\":\"very short simple English reply to userRequest (<=5 words, English even if userRequest is in another language)\"}. " +
+            "{\"intent\":\"very short simple English phrase (<=5 words)\",\"flavourTarget\":{\"<flavour id>\":0.0-1.0,...},\"bpmTarget\":116-129,\"swapLanes\":[\"kick|bass|stab|perc\"],\"preferDesigns\":[\"K3\"],\"avoidDesigns\":[\"B2\"],\"event\":\"one of available.events\",\"density\":\"sparse|mid|full\",\"levelAdjust\":{\"kick|bass|stab|perc\":0.4-1.4},\"requestMode\":\"focus|groove|chill|deep|sleep\"}. " +
             "If planRequest is true, also include \"plan\":\"<=12 words simple English long-term direction for the next 30 minutes\"; later calls get it as longTermPlan, so follow it loosely. " +
-            "If userRequest is present, follow it first (e.g. more dub -> flavourTarget dub/deep, thicker bass -> levelAdjust bass up, fewer hats -> perc down) and answer with reply. " +
             "request.selected=auto means you decide the profile: you may set requestMode now and then (at most once every ~5 minutes), moving gradually; choose sleep only if request.sleepTimerLeftFraction < 0.15. " +
             "If request.selected is not auto, do not send requestMode; stay within that request's mood. " +
             "Use only ids from the available lists. Omit fields you do not want to change."
@@ -458,8 +1024,6 @@ object AiDj {
         }
         val d = Dir10(0, "d")
         d.intent = o.optString("intent", "").trim().take(24)
-        val reply = o.optString("reply", "").trim()
-        if (reply.isNotEmpty()) d.intent = reply.take(40)
         val lj = o.optJSONObject("levelAdjust")
         if (lj != null) {
             val h = HashMap<String, Float>()

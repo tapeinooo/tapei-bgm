@@ -118,7 +118,10 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
         UpdateBanner()
 
         // DJ のアニメーション（いちばん上の横長の帯）
-        DjCharacter(np.beatPhase, np.bar, np.bpm, np.playing, Modifier.fillMaxWidth().aspectRatio(64f / 24f).border(1.dp, Pal.Border))
+        DjCharacter(
+            np.beatPhase, np.bar, np.bpm, np.playing, Modifier.fillMaxWidth().aspectRatio(64f / 24f).border(1.dp, Pal.Border),
+            aiEvent = np.aiEvent, aiEventBar = np.aiEventBar
+        )
 
         // いまの状態：ムード・キー・テンポ
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +147,9 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
                     Prefs.removeFavorite(np.seed, np.ver, np.seg)
                 } else {
                     val sub = if (np.stream) "${np.bpm}BPM · ${np.progName}" else np.genre
-                    Prefs.addFavorite(np.seed, np.ver, np.title, sub, np.seg, np.mask, if (np.ver >= 10) Engine.currentLog() else "")
+                    val fname = if (np.ver >= 13) AiNames.fallback(np) else ""
+                    Prefs.addFavorite(np.seed, np.ver, np.title, sub, np.seg, np.mask, if (np.ver >= 10) Engine.currentLog() else "", fname)
+                    if (np.ver >= 13) AiDj.nameFavorite(np.seed, np.ver, np.seg, np)
                 }
                 fav = !fav
             }
@@ -252,7 +257,6 @@ fun MoodDropdown(np: NowPlaying, modifier: Modifier = Modifier) {
 /** 開くと出るダッシュボード（黒い面・細い線・ミント／紫／琥珀） */
 @Composable
 private fun Dashboard(np: NowPlaying) {
-    val aiReady = Prefs.aiOn && Prefs.aiKey.isNotEmpty()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PxPanel("STATUS") {
             if (np.stream) {
@@ -265,6 +269,7 @@ private fun Dashboard(np: NowPlaying) {
                 PxBar(np.progress, Pal.Mint)
             }
             AiLine()
+            ArcLine()
         }
 
         PxPanel("LANES", Modifier.weight(1f), Pal.Purple) {
@@ -285,7 +290,6 @@ private fun Dashboard(np: NowPlaying) {
             PxChip("TEMPO +", false, modifier = mod) { Engine.nudgeReq(2) }
         }
 
-        if (aiReady) SayBox()
     }
 }
 
@@ -307,39 +311,12 @@ private fun FlavBars(w: FloatArray) {
     }
 }
 
-/** DJ への自由な一言（AI がオンでキーがあるとき） */
+/** v13：セット案（60 分の流れ）の いまの位置。例「SET 23/60 MIN · RISING」 */
 @Composable
-private fun SayBox() {
-    var text by remember { mutableStateOf("") }
-    val send = {
-        val t = text.trim()
-        if (t.isNotEmpty()) {
-            Engine.aiSay(t)
-            text = ""
-        }
-    }
-    Row(Modifier.fillMaxWidth().imePadding(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(
-            value = text,
-            onValueChange = { text = it.take(80) },
-            singleLine = true,
-            textStyle = TextStyle(color = Pal.Text, fontSize = 12.sp, fontFamily = PixelFont),
-            cursorBrush = SolidColor(Pal.Mint),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            modifier = Modifier
-                .weight(1f)
-                .background(Pal.Black)
-                .border(1.dp, Pal.Border)
-                .padding(horizontal = 8.dp, vertical = 9.dp),
-            decorationBox = { inner ->
-                Box {
-                    if (text.isEmpty()) Text("SAY SOMETHING TO DJ", color = Pal.Muted, fontSize = 12.sp, maxLines = 1)
-                    inner()
-                }
-            }
-        )
-        PxChip("SEND", text.isNotBlank(), Pal.Mint) { send() }
+fun ArcLine() {
+    val line by AiDj.arcLine.collectAsState()
+    if (Prefs.aiOn && line.isNotEmpty()) {
+        Text(line, color = Pal.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -423,7 +400,13 @@ fun LaneRow(
         Column(Modifier.width(72.dp)) {
             Text(PixText.laneName(l), color = Pal.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Clip)
             val ds = PixText.laneDesign(l)
-            if (ds.isNotEmpty()) Text(ds, color = Pal.Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (l.ai) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("AI", color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (l.ab == 'A' || l.ab == 'B') Text(l.ab.toString(), color = Pal.Mint, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (ds.isNotEmpty()) Text(ds, color = Pal.Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (ds.isNotEmpty()) Text(ds, color = Pal.Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(Modifier.width(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(bandTxt, color = bandCol, fontSize = 10.sp, fontWeight = FontWeight.Bold)

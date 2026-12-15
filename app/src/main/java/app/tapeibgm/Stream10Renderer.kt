@@ -757,9 +757,12 @@ private class BarRec10(var t: Int, val bar: Int, val barSamples: Double, val bpm
 private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f)
 
 class Stream10Renderer(
-    val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false
+    val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
+    private val v13: Boolean = false
 ) : Source {
-    private val plan = Plan10(startSeed, mask, v11, v12)
+    private val plan = Plan10(startSeed, mask, v11, v12, v13)
+    private val announced = HashSet<Int>()
+    private var aiRev = -1
     private val pending = ArrayList<Ev10>(512)
     private val tmp = ArrayList<Ev10>(256)
     private var head = 0
@@ -816,18 +819,73 @@ class Stream10Renderer(
         if (favLog.isNotEmpty()) {
             plan.loadLog(favLog)
         } else {
-            plan.queue(Learn.snapshotDir())
+            if (v13) syncAi()
+            plan.queue(Learn.snapshotDir(v13))
             if (v11) plan.queue(reqDir(Prefs.request))
         }
         plan.advanceTo(startSeg)
         if (favLog.isNotEmpty()) {
-            plan.queue(Learn.snapshotDir())
+            if (v13) {
+                announced.addAll(plan.registeredNums())
+                syncAi()
+            }
+            plan.queue(Learn.snapshotDir(v13))
             if (v11 && plan.reqMode != Prefs.request) plan.queue(reqDir(Prefs.request))
         }
         reverb.tune(0.0f, 0.6f)
         delay.fb = 0.28f
         delay.damp = 0.4f
         delay.setTime((plan.dBeats * 60.0 / plan.bpm * Dsp.SRD).toFloat())
+    }
+
+    /** v13：ネタ帳の素材を流れに知らせる（新しいものは追加、消えたものは「使わない」に）。変わったときだけ動く */
+    fun syncAi() {
+        if (!v13) return
+        val rv = AiLib.rev.value
+        if (rv == aiRev) return
+        aiRev = rv
+        val lib = AiLib.designs()
+        val nums = HashSet<Int>()
+        for (x in lib) {
+            nums.add(x.num)
+            if (announced.add(x.num)) {
+                val d = Dir10(0, "a")
+                d.nz = x.num
+                val abOk = x.grp > 0 && (x.ab == 'A' || x.ab == 'B')
+                d.ev = AiLib.letter(x.type).toString() + (if (abOk) x.ab.toString() else "")
+                d.req = if (abOk) x.grp else 0
+                d.item = x
+                plan.queue(d)
+            }
+        }
+        val gone = ArrayList<Int>()
+        for (n in announced) if (!nums.contains(n)) gone.add(n)
+        for (n in gone) {
+            announced.remove(n)
+            val d = Dir10(0, "x")
+            d.nz = n
+            plan.queue(d)
+        }
+    }
+
+    /** v13：A/B の聴き比べの決着を見る（A も B も鳴らし終わったら、反応のよいほうを残して、もう一方を手放す） */
+    fun auditionCheck() {
+        if (!v13) return
+        val used = plan.usedNums()
+        if (used.isEmpty()) return
+        val active = plan.activeAiNums()
+        val ex = HashMap<Int, Float>()
+        val tot = HashMap<Int, Float>()
+        for (x in AiLib.designs()) if (x.grp > 0 && used.contains(x.num)) {
+            ex[x.num] = Learn.explicitScore(x.key)
+            tot[x.num] = Learn.scoreOf(x.key)
+        }
+        if (ex.isNotEmpty()) AiLib.resolveAb(used, active, ex, tot)
+    }
+
+    /** キャラクターの反応用の印（2＝好みの更新が届いた） */
+    fun noteAiEvent(ev: Int) {
+        plan.noteEvent(ev)
     }
 
     /** ⏭：次のフレーズの区切りで、たくさんの層がまとめて変わる */

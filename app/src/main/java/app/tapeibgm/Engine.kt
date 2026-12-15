@@ -71,7 +71,10 @@ data class NowPlaying(
     val beatPhase: Float = 0f,
     /** v11：選んだリクエスト（0=おまかせ）と、いま実際に使っているリクエスト（1〜5） */
     val reqMode: Int = 0,
-    val reqEff: Int = 0
+    val reqEff: Int = 0,
+    /** v13：キャラクターの反応用（0=なし 1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え）と、そのときの小節 */
+    val aiEvent: Int = 0,
+    val aiEventBar: Int = -1
 )
 
 /** 曲を作って鳴らす本体。画面とサービスから使う（1 つだけ） */
@@ -177,7 +180,7 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12)
+        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12, ver >= 13)
         else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
@@ -188,7 +191,13 @@ object Engine {
     private fun newStream(): Source = makeSource(newStreamSeed(), SongPlan.CURRENT_VER, 0, Prefs.streamMask())
 
     // ---- 操作 ----
+    @Volatile private var pausedAtMs = 0L
+    @Volatile private var lastCx = -1
+
     fun play() {
+        val pa = pausedAtMs
+        if (pa > 0L && !wantPlay && System.currentTimeMillis() - pa > 60_000L) Learn.implicit("resume", _state.value)
+        pausedAtMs = 0L
         requestFocus()
         wantPlay = true
         startThread()
@@ -197,6 +206,10 @@ object Engine {
     }
 
     fun pause() {
+        if (wantPlay) {
+            Learn.implicit("pause", _state.value)
+            pausedAtMs = System.currentTimeMillis()
+        }
         wantPlay = false
         resumeOnGain = false
         abandonFocus()
@@ -216,13 +229,14 @@ object Engine {
 
     // ---- v10：評価（好みの学習）----
     private fun pushBias(c: Stream10Renderer, rid: Int, swap: ArrayList<String>?) {
-        val d = Learn.snapshotDir()
+        val d = Learn.snapshotDir(_state.value.ver >= 13)
         d.rid = rid
         d.sw = swap
         c.queue(d)
     }
 
     private fun onSkipped(c: Stream10Renderer) {
+        if (_state.value.ver >= 13 && Learn.comboMinutes() < 0.5f) Learn.implicit("skipfast", _state.value)
         val rid = Learn.skip(Learn.snapOf(_state.value))
         pushBias(c, rid, null)
         AiDj.request(_state.value, c)
@@ -292,6 +306,7 @@ object Engine {
     }
 
     fun setVolume(v: Float) {
+        if (v < volume - 0.05f && wantPlay) Learn.implicit("vollow", _state.value)
         volume = if (v < 0f) 0f else if (v > 1f) 1f else v
         Prefs.volume = volume
     }
@@ -325,12 +340,6 @@ object Engine {
         live?.nudgeReq(n)
     }
 
-    /** AI へのひとこと（AI がオンでキーがあるときだけ） */
-    fun aiSay(text: String) {
-        val c = live ?: return
-        AiDj.say(text, _state.value, c)
-    }
-
     /** おやすみタイマーの残り（1→0）。タイマーがなければ -1 */
     fun sleepFrac(): Float {
         val se = sleepEnd.value
@@ -350,6 +359,15 @@ object Engine {
             l.autoSleep()
         }
         Learn.curMode = _state.value.reqEff
+        Learn.curNp = _state.value
+        if (_state.value.ver >= 13) {
+            // 時間帯が変わったら、その時間帯の好みの倍率を流れに渡す（ログに入る）
+            val cx = Ctx.now()
+            if (cx != lastCx) {
+                if (lastCx >= 0) pushBias(l, 0, null)
+                lastCx = cx
+            }
+        }
     }
 
     fun shutdown() {

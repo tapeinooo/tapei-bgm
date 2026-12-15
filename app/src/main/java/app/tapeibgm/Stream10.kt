@@ -265,6 +265,9 @@ class Line10(val id: Int, val kind: Int, val f: Float) {
     var fm = 1f
     var prob = 1f
     var rat = 0
+    /** v13：AI が作った設計から作った線（なければ null） */
+    var ai: AiItem? = null
+    var aiNum = -1
 }
 
 class Dir10(var ph: Int, val kind: String) {
@@ -286,6 +289,8 @@ class Dir10(var ph: Int, val kind: String) {
     var fr = -1f
     var la: HashMap<String, Float>? = null
     var rm = -1
+    /** v13：AI の素材（a=ネタ帳から入れる・i=使った素材の中身・x=ネタ帳から消えた） */
+    var item: AiItem? = null
 
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -303,7 +308,15 @@ class Dir10(var ph: Int, val kind: String) {
             o.put("rq", req)
             if (auto) o.put("a", 1)
         }
-        if (kind == "z") o.put("nz", nz)
+        if (kind == "z" || kind == "x" || kind == "a") o.put("nz", nz)
+        if (kind == "a") {
+            o.put("ty", ev)
+            if (req > 0) o.put("g", req)
+        }
+        if (kind == "i") {
+            val it0 = item
+            if (it0 != null) o.put("it", it0.toJson())
+        }
         if (kind == "s") o.put("fr", fr.toDouble())
         if (kind == "d") {
             val l = la
@@ -371,12 +384,17 @@ class Dir10(var ph: Int, val kind: String) {
             d.prefer = getList(o, "pf")
             d.avoid = getList(o, "av")
             d.ev = o.optString("e", "")
+            val ty0 = o.optString("ty", "")
+            if (ty0.isNotEmpty()) d.ev = ty0
+            val ij = o.optJSONObject("it")
+            if (ij != null) d.item = AiItem.fromJson(ij)
             d.dens = o.optInt("d", -1)
             d.req = o.optInt("rq", 0)
             d.auto = o.optInt("a", 0) == 1
             d.nz = o.optInt("nz", 0)
             d.fr = o.optDouble("fr", -1.0).toFloat()
             d.rm = o.optInt("rm", -1)
+            if (o.has("g")) d.req = o.optInt("g", 0)
             val lj = o.optJSONObject("la")
             if (lj != null) {
                 val h = HashMap<String, Float>()
@@ -395,8 +413,11 @@ class Dir10(var ph: Int, val kind: String) {
 /** 画面に出す層 1 本ぶんの情報（高い音が上になる順に並べて渡す） */
 class LaneUi(
     val id: Int, val slot: Int, val key: String, val ja: String, val en: String, val band: Int,
-    val note: String, val steps: IntArray, val on: Boolean, val rank: Int
+    val note: String, val steps: IntArray, val on: Boolean, val rank: Int, val ai: Boolean = false, val ab: Char = ' '
 )
+
+/** v13：流れが知っている AI の素材の目印（番号と種類の文字 K/B/S/P）。中身はログの "i" か ネタ帳から */
+class AiRef(val num: Int, val ty: Char, val grp: Int = 0, val ab: Char = ' ')
 
 /** 音を鳴らす予定の 1 音。t は曲の頭からのサンプル位置 */
 class Ev10(
@@ -422,7 +443,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -438,6 +459,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     // キック
     var kickDesign = 0
+    var kickNum = -1
+    var kickAi: AiItem? = null
     val kickPat = IntArray(16)
     private val kickAlt = IntArray(16)
     private var kickAltFrom = -1
@@ -451,6 +474,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     // ベース
     var bassDesign = 0
+    var bassNum = -1
+    var bassAi: AiItem? = null
     var bassTy = 0
     var bassFrom = 8
     val bassV = IntArray(16)
@@ -475,6 +500,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     // スタブ
     var stabOn = false
     var stabDesign = 0
+    var stabNum = -1
+    var stabAi: AiItem? = null
     var stabTy = 0
     var stabFrom = 0
     var stabCyc = 0
@@ -518,6 +545,25 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     @Volatile var logJson = "[]"
     @Volatile var swapStamp = 0
     @Volatile var aiIntent = ""
+
+    // ---- v13：AI の素材 ----
+    private val aiK = ArrayList<AiRef>()
+    private val aiB = ArrayList<AiRef>()
+    private val aiS = ArrayList<AiRef>()
+    private val aiP = ArrayList<AiRef>()
+    private val aiNums = HashSet<Int>()
+    private val aiData = HashMap<Int, AiItem>()
+    private val aiOff = HashSet<Int>()
+    private val usedLogged = HashSet<Int>()
+    /** A/B の聴き比べ：組ごとの進み（0=A をまだ使っていない 1=A を使った（次の入れ替えで B） 2=B を使った）。選びの結果だけで決まる */
+    private val abPhase = HashMap<Int, Int>()
+    private var kickSet = false
+    private var bassSet = false
+    private var stabSet = false
+
+    /** キャラクターの反応用：0=なし 1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え。bar はそのときの小節 */
+    @Volatile var aiEvent = 0
+    @Volatile var aiEventBar = -1
 
     // ---- v11：リクエスト（目標の形に近づく）----
     var reqMode = 0
@@ -673,6 +719,15 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 }
             }
             "s" -> sleepFr = d.fr
+            "a" -> if (v13) registerAi(d.nz, d.ev, d.req, d.item)
+            "i" -> if (v13) {
+                val x = d.item
+                if (x != null) {
+                    aiData[x.num] = x
+                    usedLogged.add(x.num)
+                }
+            }
+            "x" -> if (v13) aiOff.add(d.nz)
             "b" -> {
                 val b = d.bias
                 if (b != null) bias = b
@@ -736,6 +791,140 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                     }
                 }
             }
+        }
+    }
+
+    /** v13：ネタ帳の素材を流れに知らせる（同じ番号を もう一度＝戻す）。中身は live のときだけ付いてくる */
+    private fun registerAi(num: Int, ty: String, grp: Int, item: AiItem?) {
+        if (num < AiLib.BASE) return
+        if (aiNums.contains(num)) {
+            aiOff.remove(num)
+            if (item != null && !aiData.containsKey(num)) aiData[num] = item
+            return
+        }
+        val c = if (ty.isEmpty()) 'K' else ty[0]
+        val list = when (c) {
+            'K' -> aiK
+            'B' -> aiB
+            'S' -> aiS
+            'P' -> aiP
+            else -> return
+        }
+        aiNums.add(num)
+        val ab = if (ty.length > 1) ty[1] else ' '
+        val isAb = grp > 0 && (ab == 'A' || ab == 'B')
+        list.add(AiRef(num, c, if (isAb) grp else 0, if (isAb) ab else ' '))
+        if (item != null) aiData[num] = item
+    }
+
+    /** 流れがいま知っている AI 素材の番号（お気に入りを再生し終えたあと、足りないものだけ足すため） */
+    fun registeredNums(): Set<Int> = HashSet(aiNums)
+
+    /** 表に AI の素材の列を足す。重みは数だけで決める（中身は見ない）。使えなくなったものは 0 */
+    private fun withAi(tab: FloatArray, list: ArrayList<AiRef>): FloatArray {
+        if (list.isEmpty()) return tab
+        val w = minOf(0.05f, 0.3f / list.size)
+        val out = FloatArray(tab.size + list.size)
+        for (i in tab.indices) out[i] = tab[i]
+        for (j in list.indices) out[tab.size + j] = if (aiOff.contains(list[j].num) || abHeld(list[j], list)) 0f else w
+        return out
+    }
+
+    /** A/B：A が生きていて B がまだ使われていない間は、B はふつうの選びに出さない（入れ替えの場面でだけ入れる） */
+    private fun abHeld(ref: AiRef, list: ArrayList<AiRef>): Boolean {
+        if (ref.ab != 'B' || ref.grp <= 0) return false
+        if ((abPhase[ref.grp] ?: 0) >= 2) return false
+        for (o in list) if (o.grp == ref.grp && o.ab == 'A' && !aiOff.contains(o.num)) return true
+        return false
+    }
+
+    /** A を使ったあとの次の入れ替えでは、B を入れる */
+    private fun abOverride(d: Int, list: ArrayList<AiRef>, nb: Int): Int {
+        if (!v13) return d
+        for (j in list.indices) {
+            val r = list[j]
+            if (r.ab == 'B' && r.grp > 0 && (abPhase[r.grp] ?: 0) == 1 && !aiOff.contains(r.num)) return nb + j
+        }
+        return d
+    }
+
+    private fun aiPick(list: ArrayList<AiRef>, d: Int, nb: Int): AiRef? {
+        val ref = if (v13 && d >= nb && d - nb < list.size) list[d - nb] else null
+        if (ref != null) {
+            var ev = 1
+            if (ref.grp > 0) {
+                val ph = abPhase[ref.grp] ?: 0
+                if (ref.ab == 'A' && ph == 0) abPhase[ref.grp] = 1
+                if (ref.ab == 'B') {
+                    if (ph == 1) ev = 3
+                    abPhase[ref.grp] = 2
+                }
+            }
+            aiEvent = ev
+            aiEventBar = phrase * 8
+        }
+        return ref
+    }
+
+    fun noteEvent(ev: Int) {
+        aiEvent = ev
+        aiEventBar = phrase * 8
+    }
+
+    /** 流れで使った素材の番号（中身がログに入ったもの）と、いま鳴っている素材の番号 */
+    fun usedNums(): Set<Int> = HashSet(usedLogged)
+
+    fun activeAiNums(): Set<Int> {
+        val out = HashSet<Int>()
+        if (kickNum >= 0) out.add(kickNum)
+        if (bassNum >= 0) out.add(bassNum)
+        if (stabNum >= 0) out.add(stabNum)
+        for (l in lines) if (l.endBar < 0 && l.aiNum >= 0) out.add(l.aiNum)
+        return out
+    }
+
+    /** ライン行に出す A / B の印（聴き比べのあいだだけ。相手がまだいるとき） */
+    fun abTag(num: Int): Char {
+        if (!v13 || num < 0) return ' '
+        val all = arrayOf(aiK, aiB, aiS, aiP)
+        for (list in all) for (r in list) if (r.num == num && r.grp > 0) {
+            for (o in list) if (o.grp == r.grp && o.num != num && !aiOff.contains(o.num)) return r.ab
+        }
+        return ' '
+    }
+
+    // ---- v13：ペア（組み合わせ）の好み ----
+    private fun kickKeyNow(): String = "K" + (if (kickNum >= 0) kickNum else kickDesign)
+    private fun bassKeyNow(): String = "B" + (if (bassNum >= 0) bassNum else bassDesign)
+    private fun stabKeyNow(): String = "S" + (if (stabNum >= 0) stabNum else stabDesign)
+
+    private fun pb(a: String, b: String): Float = bias[pairKey10(a, b)] ?: 1f
+
+    /** いま鳴っている ほかの層との相性の倍率（0.5〜1.6）。キック×ベース・ベース×和音・パーカッション×パーカッション */
+    private fun pairF(pre: String, key: String): Float {
+        if (bias.isEmpty()) return 1f
+        var f = 1f
+        when (pre) {
+            "K" -> if (bassSet) f *= pb(key, bassKeyNow())
+            "B" -> {
+                if (kickSet) f *= pb(key, kickKeyNow())
+                if (stabSet && stabOn) f *= pb(key, stabKeyNow())
+            }
+            "S" -> if (bassSet) f *= pb(key, bassKeyNow())
+            "P" -> for (l in lines) if (l.endBar < 0) f *= pb(key, "P" + (if (l.aiNum >= 0) l.aiNum else l.kind))
+        }
+        return clampF(f, 0.5f, 1.6f)
+    }
+
+    /** 使った素材の中身を、お気に入りのログに 1 度だけ入れる（あとでネタ帳から消えても同じに鳴る） */
+    private fun logUse(a: AiItem?) {
+        if (a == null || usedLogged.contains(a.num)) return
+        usedLogged.add(a.num)
+        val d = Dir10(phrase, "i")
+        d.item = a
+        synchronized(log) {
+            log.add(d)
+            rebuildLog()
         }
     }
 
@@ -811,11 +1000,16 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     }
 
     /** 約 25% は好みを無視して選ぶ（新しい音を試す）。それ以外は倍率をかける。0 にはしない */
-    private fun applyBias(r: Random, ps: FloatArray, pre: String): FloatArray {
+    private fun applyBias(r: Random, ps: FloatArray, pre: String, ai: ArrayList<AiRef>? = null): FloatArray {
         val explore = r.nextFloat() < 0.25f
         if (explore) return ps
         val q = ps.copyOf()
-        for (i in q.indices) q[i] *= bf(pre + i)
+        val nb = if (ai == null) q.size else q.size - ai.size
+        for (i in q.indices) {
+            val key = if (ai != null && i >= nb) pre + ai[i - nb].num else pre + i
+            val m = bf(key)
+            q[i] *= if (v13) m * pairF(pre, key) else m
+        }
         return q
     }
 
@@ -945,6 +1139,11 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     fun kickParams(): FloatArray {
         val d = kickDesign
+        val a = kickAi?.p
+        if (a != null) {
+            val g1 = (if (v12 && d >= 11) subFreq() else mf8(28 + (((tonic - 4) % 12) + 12) % 12)) + a[1]
+            return floatArrayOf(a[0] + kPit * 4f, g1, a[2] * kDecM, a[3], a[4] * kClkM, clampF(a[5] + kDrive, 0f, 0.8f))
+        }
         val f1 = (if (v12 && d >= 11) subFreq() else mf8(28 + (((tonic - 4) % 12) + 12) % 12)) + Fl10.kickF1[d]
         return floatArrayOf(
             Fl10.kickF0[d] + kPit * 4f, f1, Fl10.kickDec[d] * kDecM, Fl10.kickTau[d],
@@ -970,10 +1169,18 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     fun tomBase(): Int = 53 + (((tonic - 5) % 12) + 12) % 12
 
     private fun newKick(r: Random) {
-        val d = pickAvoid(r, applyBias(r, if (v12) lowBoost12(mixTab(Fl10.kickAff12)) else mixTab(Fl10.kickAff), "K"), kickHist)
+        val kt = if (v12) lowBoost12(mixTab(Fl10.kickAff12)) else mixTab(Fl10.kickAff)
+        val nb = kt.size
+        val d = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(kt, aiK) else kt, "K", if (v13) aiK else null), kickHist), aiK, nb)
         pushHist(kickHist, d)
-        lastUsed["K$d"] = phrase
-        kickDesign = d
+        val ref = aiPick(aiK, d, nb)
+        val ai = if (ref != null) aiData[ref.num] else null
+        lastUsed["K" + (if (ref != null) ref.num else d)] = phrase
+        kickDesign = if (ref != null) (if (ai != null) ai.base else 0) else d
+        kickNum = if (ref != null) ref.num else -1
+        kickAi = ai
+        kickSet = true
+        logUse(ai)
         kDecM = 1f
         kPit = 0f
         kDrive = 0f
@@ -991,10 +1198,19 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     // ---- ベース ----
     private fun newBass(r: Random, bar0: Int) {
-        val d = pickAvoid(r, applyBias(r, if (v12) lowBoost12(mixTab(Fl10.bassAff12)) else mixTab(Fl10.bassAff), "B"), bassHist)
-        pushHist(bassHist, d)
-        lastUsed["B$d"] = phrase
+        val bt = if (v12) lowBoost12(mixTab(Fl10.bassAff12)) else mixTab(Fl10.bassAff)
+        val nb = bt.size
+        val d0 = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(bt, aiB) else bt, "B", if (v13) aiB else null), bassHist), aiB, nb)
+        pushHist(bassHist, d0)
+        val ref = aiPick(aiB, d0, nb)
+        val ai = if (ref != null) aiData[ref.num] else null
+        val d = if (ref != null) (if (ai != null) ai.base else 0) else d0
+        lastUsed["B" + (if (ref != null) ref.num else d0)] = phrase
         bassDesign = d
+        bassNum = if (ref != null) ref.num else -1
+        bassAi = ai
+        bassSet = true
+        logUse(ai)
         bassTy = Fl10.bTy[d]
         val set = Pat10.BASS[d]
         val s = set[r.nextInt(set.size)]
@@ -1012,11 +1228,19 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 else -> 0
             }
         }
-        bassTop = Fl10.bTop[d] * (0.85f + r.nextFloat() * 0.3f)
-        bassLo = Fl10.bLo[d]
-        bassAd = Fl10.bAd[d] * (0.85f + r.nextFloat() * 0.3f)
-        bassCd = Fl10.bCd[d] * (0.85f + r.nextFloat() * 0.3f)
-        bassLen = Fl10.bLen[d] * (0.85f + r.nextFloat() * 0.3f)
+        val bp = if (ai != null) ai.p else null
+        if (ai != null) {
+            val ap = ai.pat
+            if (ap != null) for (i in 0 until 16) {
+                bassV[i] = ap[i]
+                bassN[i] = if (ai.nt != null) ai.nt[i] else 0
+            }
+        }
+        bassTop = (if (bp != null) bp[0] else Fl10.bTop[d]) * (0.85f + r.nextFloat() * 0.3f)
+        bassLo = if (bp != null) bp[1] else Fl10.bLo[d]
+        bassAd = (if (bp != null) bp[2] else Fl10.bAd[d]) * (0.85f + r.nextFloat() * 0.3f)
+        bassCd = (if (bp != null) bp[3] else Fl10.bCd[d]) * (0.85f + r.nextFloat() * 0.3f)
+        bassLen = (if (bp != null) bp[4] else Fl10.bLen[d]) * (0.85f + r.nextFloat() * 0.3f)
         bassQ = 0.4f + r.nextFloat() * 0.3f
         bassSw = 0f
         dSendB = if (r.nextInt(4) == 0) 0.08f else 0f
@@ -1029,12 +1253,21 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         for (i in 0 until Fl10.N) pres += w[i] * Fl10.stabPres[i]
         stabOn = forceOn || r.nextFloat() < pres * (0.6f + 0.4f * densTarget)
         stabFrom = bar0
-        val d = pickAvoid(r, applyBias(r, mixTab(Fl10.stabAff), "S"), stabHist)
-        pushHist(stabHist, d)
-        lastUsed["S$d"] = phrase
+        val st0 = mixTab(Fl10.stabAff)
+        val nb = st0.size
+        val d0 = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(st0, aiS) else st0, "S", if (v13) aiS else null), stabHist), aiS, nb)
+        pushHist(stabHist, d0)
+        val ref = aiPick(aiS, d0, nb)
+        val ai = if (ref != null) aiData[ref.num] else null
+        val d = if (ref != null) (if (ai != null) ai.base else 0) else d0
+        lastUsed["S" + (if (ref != null) ref.num else d0)] = phrase
         stabDesign = d
+        stabNum = if (ref != null) ref.num else -1
+        stabAi = ai
+        stabSet = true
+        logUse(ai)
         stabTy = Fl10.sTy[d]
-        val iv = Fl10.sIv[d]
+        val iv = (if (ai != null && ai.chord != null) ai.chord else Fl10.sIv[d]) ?: Fl10.sIv[d]
         val rt = 48 + tonic
         stabChord = IntArray(iv.size)
         for (k in iv.indices) {
@@ -1053,10 +1286,18 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             stabCyc = 0
             if (r.nextInt(100) < 25) parse(euclidFor(r, 7), stabV) else parse(Pat10.STAB[r.nextInt(Pat10.STAB.size)], stabV)
         }
-        stabTop = Fl10.sTop[d] * (0.8f + r.nextFloat() * 0.4f)
-        stabDec = Fl10.sDec[d] * (0.8f + r.nextFloat() * 0.4f)
-        stabFd = Fl10.sFd[d] * (0.8f + r.nextFloat() * 0.4f)
-        stabQ = Fl10.sQ[d] * (0.8f + r.nextFloat() * 0.4f)
+        val sp = if (ai != null) ai.p else null
+        if (ai != null) {
+            val ap = ai.pat
+            if (ap != null) {
+                stabCyc = 0
+                for (i in 0 until 16) stabV[i] = ap[i]
+            }
+        }
+        stabTop = (if (sp != null) sp[0] else Fl10.sTop[d]) * (0.8f + r.nextFloat() * 0.4f)
+        stabDec = (if (sp != null) sp[1] else Fl10.sDec[d]) * (0.8f + r.nextFloat() * 0.4f)
+        stabFd = (if (sp != null) sp[2] else Fl10.sFd[d]) * (0.8f + r.nextFloat() * 0.4f)
+        stabQ = (if (sp != null) sp[3] else Fl10.sQ[d]) * (0.8f + r.nextFloat() * 0.4f)
         stabSend = 0.12f + 0.25f * w[2] + (if (d == 0) 0.08f else 0f)
         stabPan = (r.nextFloat() - 0.5f) * 0.5f
         stabSw = 0f
@@ -1125,7 +1366,9 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     }
 
     private fun newLine(r: Random, bar0: Int, except: Line10?): Line10 {
-        val ps = applyBias(r, mixTab(Fl10.kindAff), "P")
+        val pt0 = mixTab(Fl10.kindAff)
+        val nbp = pt0.size
+        val ps = applyBias(r, if (v13) withAi(pt0, aiP) else pt0, "P", if (v13) aiP else null)
         val use = kindsInUse(except)
         var click = false
         for (k in Fl10.CLICK) if (use[k]) click = true
@@ -1136,9 +1379,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         if (click) for (k in Fl10.CLICK) ps[k] = 0f
         if (phrase < rimBlock) ps[2] = 0f
         ps[2] *= 0.4f
-        val kind = weighted(r, ps)
+        val kpos = abOverride(weighted(r, ps), aiP, nbp)
+        val pref = aiPick(aiP, kpos, nbp)
+        val pai = if (pref != null) aiData[pref.num] else null
+        val kind = if (pref != null) (if (pai != null) pai.base else 0) else kpos
         pushHist(kindHist, kind)
-        lastUsed["P$kind"] = phrase
+        lastUsed["P" + (if (pref != null) pref.num else kind)] = phrase
         val ln = Line10(nextId++, kind, 1400f + r.nextFloat() * 1000f)
         val set = Pat10.P[kind]
         val pickPat = set[r.nextInt(set.size)]
@@ -1153,6 +1399,21 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         ln.fm = 0.8f + r.nextFloat() * 0.4f
         val isClick = Fl10.isClk(kind)
         ln.prob = if (isClick) 0.7f + r.nextFloat() * 0.25f else if (r.nextInt(4) == 0) 0.8f + r.nextFloat() * 0.15f else 1f
+        if (pref != null) {
+            ln.aiNum = pref.num
+            ln.ai = pai
+            if (pai != null) {
+                val ap = pai.pat
+                if (ap != null) for (i in 0 until 16) ln.v[i] = ap[i]
+                val pp = pai.p
+                if (pp != null) {
+                    ln.dm *= pp[0]
+                    ln.pm = pp[1]
+                    ln.fm *= pp[2]
+                }
+                logUse(pai)
+            }
+        }
         return ln
     }
 
@@ -1580,13 +1841,13 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         for (t in forceSwap) {
             if (t.isEmpty()) continue
             val num = t.substring(1).toIntOrNull() ?: -1
-            if ((t == "kick" || (t[0] == 'K' && num == kickDesign)) && !kickDone) {
+            if ((t == "kick" || (t[0] == 'K' && num == (if (kickNum >= 0) kickNum else kickDesign))) && !kickDone) {
                 kickDone = true
                 newKick(r)
-            } else if ((t == "bass" || (t[0] == 'B' && num == bassDesign)) && !bassDone) {
+            } else if ((t == "bass" || (t[0] == 'B' && num == (if (bassNum >= 0) bassNum else bassDesign))) && !bassDone) {
                 bassDone = true
                 newBass(r, bar0)
-            } else if ((t == "stab" || (t[0] == 'S' && num == stabDesign)) && !stabDone) {
+            } else if ((t == "stab" || (t[0] == 'S' && num == (if (stabNum >= 0) stabNum else stabDesign))) && !stabDone) {
                 stabDone = true
                 newStab(r, bar0, stabOn)
             } else if (t == "perc" || t[0] == 'P') {
@@ -1595,7 +1856,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                     var pick = act[r.nextInt(act.size)]
                     if (t[0] == 'P') {
                         var found = false
-                        for (l in act) if (l.kind == num) {
+                        for (l in act) if ((if (l.aiNum >= 0) l.aiNum else l.kind) == num) {
                             pick = l
                             found = true
                         }
@@ -2017,21 +2278,35 @@ private fun stepsOf(v: IntArray, act: Boolean): IntArray = IntArray(16) { if (v[
 fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
     val out = ArrayList<LaneUi>()
     val kd = p.kickDesign
+    val kai = p.kickAi
     out.add(
         LaneUi(
-            0, 0, "K$kd", "キック", Fl10.kickEn[kd], 0, noteStr10(28 + (((p.tonic - 4) % 12) + 12) % 12),
-            stepsOf(p.kickRow(bar), p.kickOn(bar)), p.kickOn(bar), 10
+            0, 0, "K" + (if (p.kickNum >= 0) p.kickNum else kd), "キック", if (kai != null) kai.name else Fl10.kickEn[kd], 0,
+            noteStr10(28 + (((p.tonic - 4) % 12) + 12) % 12),
+            stepsOf(p.kickRow(bar), p.kickOn(bar)), p.kickOn(bar), 10, p.kickNum >= 0, p.abTag(p.kickNum)
         )
     )
     val bd = p.bassDesign
-    out.add(LaneUi(1, 1, "B$bd", "ベース", Fl10.bassEn[bd], 0, noteStr10(p.bassRoot()), stepsOf(p.bassV, p.bassOn(bar)), p.bassOn(bar), 20))
+    val bai = p.bassAi
+    out.add(
+        LaneUi(
+            1, 1, "B" + (if (p.bassNum >= 0) p.bassNum else bd), "ベース", if (bai != null) bai.name else Fl10.bassEn[bd], 0,
+            noteStr10(p.bassRoot()), stepsOf(p.bassV, p.bassOn(bar)), p.bassOn(bar), 20, p.bassNum >= 0, p.abTag(p.bassNum)
+        )
+    )
     if (p.pulseOn(bar)) {
         out.add(LaneUi(2, 2, "U0", "パルス", "PULSE", 1, noteStr10(p.pulseNote), stepsOf(p.pulseV, true), true, 45))
     } else if (p.stabActive(bar)) {
         val sv = IntArray(16)
         for (s in 0 until 16) if (p.stabHit(bar, s)) sv[s] = 100
         val sd = p.stabDesign
-        out.add(LaneUi(2, 2, "S$sd", "和音", Fl10.stabEn[sd], 1, noteStr10(p.stabCur[0]), stepsOf(sv, true), true, 40))
+        val sai = p.stabAi
+        out.add(
+            LaneUi(
+                2, 2, "S" + (if (p.stabNum >= 0) p.stabNum else sd), "和音", if (sai != null) sai.name else Fl10.stabEn[sd], 1,
+                noteStr10(p.stabCur[0]), stepsOf(sv, true), true, 40, p.stabNum >= 0, p.abTag(p.stabNum)
+            )
+        )
     }
     for (l in p.lines) {
         if (!p.lineOn(l, bar)) continue
@@ -2044,7 +2319,13 @@ fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
             10 -> noteStr10(p.tomBase() + 7)
             else -> ""
         }
-        out.add(LaneUi(10 + l.id, 4 + k, "P$k", Fl10.kindJa[k], Fl10.kindEn[k], Fl10.kindBand[k], note, stepsOf(l.v, on), on, Fl10.kindRank[k]))
+        val lai = l.ai
+        out.add(
+            LaneUi(
+                10 + l.id, 4 + k, "P" + (if (l.aiNum >= 0) l.aiNum else k), if (lai != null) lai.ja else Fl10.kindJa[k],
+                if (lai != null) lai.name else Fl10.kindEn[k], Fl10.kindBand[k], note, stepsOf(l.v, on), on, Fl10.kindRank[k], l.aiNum >= 0, p.abTag(l.aiNum)
+            )
+        )
     }
     if (p.netaKind >= 0 && bar / 8 == p.netaBar / 8) {
         val nv = IntArray(16)
@@ -2065,7 +2346,7 @@ fun nowPlaying10(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = if (p.v12) 12 else if (p.v11) 11 else 10,
+        ver = if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
@@ -2081,6 +2362,8 @@ fun nowPlaying10(
         spectrum = bands,
         step = stepPos.toInt().coerceIn(0, 15),
         lanes = lanes10(p, bar),
+        aiEvent = p.aiEvent,
+        aiEventBar = p.aiEventBar,
         flavW = p.w.copyOf(),
         dens = p.density(bar),
         bpmBand = p.bpmBand(),
@@ -2093,8 +2376,8 @@ fun nowPlaying10(
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false): NowPlaying {
-        val p = Plan10(seed, mask, v11, v12)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11, v12, v13)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }
@@ -2116,10 +2399,126 @@ object Preview10 {
         }
     }
 
+    /** v13：AI の素材の試し聴き（中身はネタ帳から。なければ null） */
+    private fun buildAi(letter: Char, num: Int, bpm: Int, tonic: Int): Pair<List<Ev10>, Int>? {
+        val it = AiLib.find(num) ?: return null
+        if (it.isSet || AiLib.letter(it.type) != letter) return null
+        val p = it.p ?: return null
+        val b = it.base
+        val bs = 240.0 / bpm.coerceIn(60, 200) * Dsp.SRD
+        val step = bs / 16.0
+        val total = (bs * 2).toInt()
+        val out = ArrayList<Ev10>()
+        val pc = (((tonic - 4) % 12) + 12) % 12
+        when (letter) {
+            'K' -> {
+                var sf = mf8(28 + pc)
+                if (b >= 11 && sf > 62f) sf *= 0.6667f
+                for (bb in 0 until 2) for (q in 0 until 4) {
+                    out.add(Ev10((bs * bb + q * 4 * step).toInt(), Ev10.KICK, Fl10.kTy[b], 0.9f, 0f, p[0], sf + p[1], p[2], p[3], p[4], p[5], 0, null))
+                }
+            }
+            'B' -> {
+                val pv = it.pat
+                val pt = Pat10.BASS[b][0]
+                val bm = 40 + pc - (if (Fl10.isSubBass(b)) 12 else 0)
+                for (bb in 0 until 2) for (s in 0 until 16) {
+                    var v = 0
+                    var nt = 0
+                    if (pv != null) {
+                        v = pv[s]
+                        val na = it.nt
+                        nt = if (na != null) na[s] else 0
+                    } else {
+                        val c = if (s < pt.length) pt[s] else '.'
+                        v = if (c == '.') 0 else if (c == 's') 62 else 100
+                        nt = when (c) {
+                            'f' -> 7
+                            'o' -> 12
+                            'b' -> 10
+                            else -> 0
+                        }
+                    }
+                    if (v <= 0) continue
+                    val len = (step * p[4] * 0.9).toInt()
+                    out.add(Ev10((bs * bb + s * step).toInt(), Ev10.BASS, Fl10.bTy[b], v / 127f * 0.9f, 0f, mf8(bm + nt), p[2], p[0], p[3], p[1], 0.55f, len, null))
+                }
+            }
+            'S' -> {
+                val iv = it.chord ?: Fl10.sIv[b]
+                val ch = IntArray(iv.size)
+                for (k in iv.indices) {
+                    var m = 48 + tonic + 12 + iv[k]
+                    while (m > 74) m -= 12
+                    ch[k] = m
+                }
+                val pv = it.pat
+                for (bb in 0 until 2) for (s in 0 until 16) {
+                    val hit = if (pv != null) pv[s] > 0 else (s == 0 || s == 6 || s == 10)
+                    if (!hit) continue
+                    val vel = if (pv != null) pv[s] / 127f else 0.8f
+                    out.add(Ev10((bs * bb + s * step).toInt(), Ev10.STAB, Fl10.sTy[b], vel * Fl10.sLv[b], 0f, p[0], p[1], p[2], p[3], 300f, 0f, 0, ch))
+                }
+            }
+            else -> {
+                val pv = it.pat ?: steps(Pat10.P[b][0])
+                val tb = 53 + (((tonic - 5) % 12) + 12) % 12
+                for (bb in 0 until 2) for (s in 0 until 16) {
+                    if (pv[s] == 0) continue
+                    val soft = Fl10.isClk(b)
+                    val vel = pv[s] / 127f * LV[b] * (if (soft) 0.8f else 1f)
+                    var x1 = 0f
+                    var x2 = 0.05f
+                    when (b) {
+                        0 -> x2 = 0.028f
+                        1 -> x2 = 0.17f
+                        2 -> {
+                            x1 = 820f + (1900f - 1400f) * 0.6f
+                            x2 = 0.014f
+                        }
+                        3 -> x2 = 0.05f
+                        4 -> {
+                            x1 = mf8(tb + (if (s % 8 == 0) 0 else 7))
+                            x2 = 0.11f
+                        }
+                        5 -> x2 = 0.09f
+                        6 -> {
+                            x1 = 1900f * 0.45f
+                            x2 = 0.07f
+                        }
+                        7 -> x2 = 0.018f
+                        8 -> {
+                            x1 = mf8(tb + 19)
+                            x2 = 0.07f
+                        }
+                        9 -> {
+                            x1 = mf8(tb + 12 + (if (s % 8 == 0) 0 else 7))
+                            x2 = 0.09f
+                        }
+                        11 -> {
+                            x1 = mf8(tb + 12)
+                            x2 = 0.05f
+                        }
+                        12 -> x2 = 0.012f
+                        13 -> x2 = 0.14f
+                        else -> {
+                            x1 = mf8(tb + 7)
+                            x2 = 0.14f
+                        }
+                    }
+                    out.add(Ev10((bs * bb + s * step).toInt(), Ev10.PERC, b, vel, 0f, x1 * p[1], x2 * p[0], 0f, p[2], 0f, 0f, 0, null))
+                }
+            }
+        }
+        out.sortBy { x -> x.t }
+        return Pair(out, total)
+    }
+
     /** key は「K3」「B2」「S1」「P0」「U0」「N2」のかたち。作れなければ null。返すのは（演奏データ, 長さのサンプル数） */
     fun build(key: String, bpm: Int, tonic: Int): Pair<List<Ev10>, Int>? {
         if (key.length < 2) return null
         val n = key.substring(1).toIntOrNull() ?: return null
+        if (n >= AiLib.BASE) return buildAi(key[0], n, bpm, tonic)
         val bs = 240.0 / bpm.coerceIn(60, 200) * Dsp.SRD
         val step = bs / 16.0
         val total = (bs * 2).toInt()
@@ -2245,4 +2644,14 @@ object Preview10 {
         out.sortBy { it.t }
         return Pair(out, total)
     }
+}
+
+
+/** AI への説明に、既存のパターンの例を渡すための入り口（Pat10 は外に出さない） */
+internal object Catalog10 {
+    fun percPatterns(kind: Int): List<String> = if (kind in Pat10.P.indices) Pat10.P[kind].toList() else emptyList()
+
+    fun bassPatterns(d: Int): List<String> = if (d in Pat10.BASS.indices) Pat10.BASS[d].toList() else emptyList()
+
+    fun stabPatterns(): List<String> = Pat10.STAB.toList()
 }

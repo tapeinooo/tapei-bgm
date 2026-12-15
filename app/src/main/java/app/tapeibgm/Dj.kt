@@ -20,7 +20,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /*
- * ペンギン DJ（64×24 のドット絵のブース）。dj-chara-ideas.html の「ペンギン」を移したもの。
+ * もちウパ DJ（64×24 のドット絵のブース）。dj-chara-ideas.html の「もちウパ」を移したもの。
  * 拍はエンジンの beatPhase から数え（フレームのあいだは BPM で補間）、動きの選びは曲の乱数とは別の自前の乱数。
  */
 
@@ -32,6 +32,8 @@ private val DJ_PAL: Array<Color> = Array(128) { Color.Black }.also {
     it['W'.code] = Color(0xFFF2F2F2); it['M'.code] = Color(0xFF4ADE9A); it['P'.code] = Color(0xFFA78BFA)
     it['A'.code] = Color(0xFFF5B544); it['G'.code] = Color(0xFF3A3F4B); it['m'.code] = Color(0xFF1F5C44)
     it['p'.code] = Color(0xFF3B2F63); it['K'.code] = Color(0xFF000000)
+    it['F'.code] = Color(0xFFF6C1D1); it['L'.code] = Color(0xFFF9D5E0); it['S'.code] = Color(0xFFE59AB3)
+    it['Y'.code] = Color(0xFFE0709A); it['B'.code] = Color(0xFF8FD3F4)
 }
 
 private fun mulberry(seed: Int): () -> Double {
@@ -67,13 +69,13 @@ private class Spr(rows: Array<String>) {
     }
 }
 
-private val HEAD = Spr(arrayOf("..MMMMM..", ".MGWGWGM.", "MMGGAGGMM"))
-private val BODY = Spr(arrayOf(".GGWWWGG.", ".GGWWWGG.", ".GGWWWGG.", ".GGWWWGG."))
-private val LEGS = arrayOf(Spr(arrayOf("..AA.AA..")), Spr(arrayOf("..AA..AA.")), Spr(arrayOf(".AA..AA..")))
-private const val NH = 3
-private const val NB = 4
+private val HEAD = Spr(arrayOf("..MMMMM..", ".FFFFFFF.", "MFKFFFKFM", "MFFSSSFFM"))
+private val BODY = Spr(arrayOf(".FFFFFFF.", "FFLLLLLFF", ".SFFFFFS."))
+private val LEGS = arrayOf(Spr(arrayOf("..S...S..")), Spr(arrayOf("..S....S.")), Spr(arrayOf(".S....S..")))
+private const val NH = 4
+private const val NB = 3
 private const val CH_H = 8
-private val EYES = intArrayOf(3, 1, 5, 1)
+private val EYES = intArrayOf(2, 2, 6, 2)
 private val SPOT_X = intArrayOf(13, 21, 32, 43, 51)
 private const val S_CRATE = 0
 private const val S_L = 1
@@ -93,8 +95,9 @@ private const val A_TYPE = 5
 private const val A_DIG = 6
 private const val A_SWAP = 7
 private const val A_GAG = 8
-private const val G_FISH = 0
-private const val G_BOW = 1
+private const val G_JIGGLE = 0
+private const val G_BUBBLE = 1
+private const val G_SLOWBLINK = 2
 
 private class Ev(val k: Int, val dur: Int) {
     var b0 = 0.0
@@ -171,9 +174,9 @@ private class DjPlan(seed: Int, b0: Double, val lab: IntArray) {
             var dur = if (rem >= 8 && r() < 0.35) 8 else 4
             if (a == A_GAG) {
                 dur = 8
-                val g = floor(r() * 2).toInt() // gags: tea:fish, bow
+                val g = floor(r() * 3).toInt() // gags: jiggle, bubble, slowblink
                 val ev = act(s, dur, A_GAG)
-                ev.gag = if (g == 0) G_FISH else G_BOW
+                ev.gag = g
                 lastGag = b
             } else act(s, dur, a)
             last = a
@@ -231,6 +234,7 @@ private class DjPose {
     var cue = false
     var hasDig = false; var digIdx = 0; var digLift = 0; var digUp = false
     var flashDeck = -1
+    var blink = false; var flare = false; var tilt = 0
     var x0 = 0; var ty = 0
     var shLx = 0; var shLy = 0; var shRx = 0; var shRy = 0
 
@@ -238,6 +242,7 @@ private class DjPose {
         hdx = 0; hdy = 0; legs = 0; hasL = false; hasR = false; idleL = false; idleR = false
         nFront = 0; hasRec = false; scratchDeck = -1; scratchOff = 0.0; knob = -1; fader = -1
         pitchDeck = -1; pitchV = 0; cue = false; hasDig = false; digUp = false; flashDeck = -1
+        blink = false; flare = false; tilt = 0
     }
 
     fun addFront(x: Int, y: Int, c: Int) {
@@ -246,7 +251,7 @@ private class DjPose {
     }
 }
 
-private class PenguinScene(val seed: Int) {
+private class MochiScene(val seed: Int) {
     val fb = IntArray(DW * DH)
     val lab = intArrayOf('A'.code, 'P'.code)
     val off: Int
@@ -260,6 +265,10 @@ private class PenguinScene(val seed: Int) {
     var idleT = 0.0
     var lastCx = 32
     private var wasPlaying = false
+    private var rxBar = Int.MIN_VALUE
+    private var rxSeen = 0
+    private var rxKind = 0
+    private var rxT = 0.0
     private var lastPhase = -1f
     private val sd = seed.toDouble()
 
@@ -275,8 +284,14 @@ private class PenguinScene(val seed: Int) {
     }
 
     /** フレームごとに拍を進める。再生中は BPM で補間し、エンジンの beatPhase が更新されたらゆっくり合わせる */
-    fun advance(dt: Double, bpm: Int, playing: Boolean, phase: Float) {
+    fun advance(dt: Double, bpm: Int, playing: Boolean, phase: Float, aiEvent: Int, aiEventBar: Int) {
         idleT += dt
+        if (aiEvent in 1..3 && (aiEventBar != rxBar || aiEvent != rxSeen)) {
+            rxBar = aiEventBar; rxSeen = aiEvent; rxKind = aiEvent; rxT = 0.0
+        } else if (rxKind != 0) {
+            rxT += dt * (if (bpm > 0) bpm else 124) / 60.0
+            if (rxT >= 6.0) rxKind = 0   // 反応は新しい (小節, 種類) ごとに 1 回だけ
+        }
         if (!playing) { wasPlaying = false; return }
         if (!wasPlaying) {
             wasPlaying = true
@@ -357,7 +372,7 @@ private class PenguinScene(val seed: Int) {
         val x0 = P.cx - 4
         val ty = 12 - CH_H - yo
         P.x0 = x0; P.ty = ty
-        P.shLx = x0; P.shLy = ty + 4; P.shRx = x0 + 8; P.shRy = ty + 4
+        P.shLx = x0; P.shLy = ty + 5; P.shRx = x0 + 8; P.shRy = ty + 5
         val earX = x0 + 9
         val earY = ty + 2 + P.hdy
         val act = if (e.k == K_ACT) e.act else -1
@@ -433,24 +448,26 @@ private class PenguinScene(val seed: Int) {
             } else hand(false, P.shRx + 1, max(0, ty - 1))
             if (ph >= 2.5) lab[e.deck] = e.lab
         } else if (act == A_GAG) {
-            if (e.gag == G_FISH) {
-                val raise = envD(ph, dur, 1.2)
-                if (raise > 0) {
-                    val hx = x0 + 5
-                    val hy = ty + NH - 1
-                    hand(false, hx, hy)
-                    val len = if (ph < 4) 3 else if (ph < 5) 2 else if (ph < 6) 1 else 0
-                    for (i in 0 until len) P.addFront(hx + 1 + i, hy, 'A'.code)
-                    if (len > 2) { P.addFront(hx + 4, hy - 1, 'A'.code); P.addFront(hx + 4, hy + 1, 'A'.code) }
-                    if (ph > 2 && ph < 6 && floor(ph).toInt() % 2 == 0 && bf < 0.4) P.hdy = 1
+            if (e.gag == G_JIGGLE) {
+                if (ph > 0.5 && ph < 7) { P.hdy = q % 2; P.hdx = if (half % 2 != 0) 1 else -1 }
+                hand(true, P.shLx - 1, P.shLy + 1)
+                hand(false, P.shRx + 1, P.shRy + 1)
+            } else if (e.gag == G_BUBBLE) {
+                val bx = x0 + 11
+                val by = ty + 1 - floor(ph * 0.4).toInt()
+                if (ph > 1 && ph < 5.5) P.hdx = 1
+                if (ph >= 1 && ph < 2.5) P.addFront(bx, by, 'W'.code)
+                else if (ph >= 2.5 && ph < 4.5) {
+                    for (i in 0..1) for (j in 0..1) P.addFront(bx + i, by - 1 + j, 'W'.code)
+                } else if (ph >= 4.5 && ph < 6) {
+                    for (i in -1..1) for (j in -1..1) if (i != 0 || j != 0) P.addFront(bx + i, by - 1 + j, if (i == -1 && j == -1) 'B'.code else 'W'.code)
+                } else if (ph >= 6 && ph < 6.6) {
+                    val o = floor((ph - 6) * 5).toInt() + 2
+                    P.addFront(bx - o, by - 1, 'W'.code); P.addFront(bx + o, by - 1, 'W'.code)
+                    P.addFront(bx, by - 1 - o, 'W'.code); P.addFront(bx, by - 1 + o, 'W'.code)
                 }
             } else {
-                if (ph > 0.5 && ph < 6.5) {
-                    P.hdy = 2; P.hdx = 1
-                    if (ph > 1.5 && ph < 5.5) P.hdy = 3
-                }
-                hand(true, P.shLx, P.shLy + 2)
-                hand(false, P.shRx, P.shRy + 2)
+                P.blink = (ph > 1.5 && ph < 3.5) || (ph > 5 && ph < 6.5)
             }
         }
         if (!P.hasL) { P.hasL = true; P.lx = P.shLx; P.ly = P.shLy + 2; P.idleL = true }
@@ -464,7 +481,7 @@ private class PenguinScene(val seed: Int) {
         P.reset()
         P.cx = lastCx
         P.x0 = P.cx - 4; P.ty = 12 - CH_H
-        P.shLx = P.x0; P.shLy = P.ty + 4; P.shRx = P.x0 + 8; P.shRy = P.ty + 4
+        P.shLx = P.x0; P.shLy = P.ty + 5; P.shRx = P.x0 + 8; P.shRy = P.ty + 5
         P.hdx = intArrayOf(0, -1, 0, 1)[floor(idleT / 1.8).toInt() and 3]
         P.hdy = 0
         P.hasL = true; P.lx = P.shLx; P.ly = P.shLy + 2; P.idleL = true
@@ -508,18 +525,76 @@ private class PenguinScene(val seed: Int) {
         }
     }
 
+    /** AI の反応（! → えらの広がり / ゆっくりうなずき + きらめき / 首かしげ）。姿勢を上書きし、前面の点を足す */
+    private fun reaction() {
+        val P = p
+        if (rxKind == 0) return
+        val t = rxT
+        when (rxKind) {
+            1 -> {
+                if (t < 1.5) {
+                    P.hdy = 0
+                    val hy = P.ty
+                    val top = max(0, hy - 4)
+                    val x = P.x0 + P.hdx + 4
+                    P.addFront(x, top, 'A'.code); P.addFront(x, top + 1, 'A'.code)
+                    if (top + 3 < hy) P.addFront(x, top + 3, 'A'.code)
+                } else if (t < 5.5) P.flare = true
+            }
+            2 -> if (t < 4.0) {
+                P.hdy = if ((t % 2.0) < 1.0) 1 else 0
+                if (t > 0.5 && t < 3.5) {
+                    val sx = P.x0 + P.hdx + 12
+                    val sy = P.ty + P.hdy
+                    P.addFront(sx, sy, 'W'.code)
+                    if (floor(t * 3).toInt() % 2 == 0) {
+                        P.addFront(sx - 1, sy, 'A'.code); P.addFront(sx + 1, sy, 'A'.code)
+                        P.addFront(sx, sy - 1, 'A'.code); P.addFront(sx, sy + 1, 'A'.code)
+                    }
+                }
+            }
+            3 -> if (t < 3.5) {
+                P.hdx = if (t < 2.5) 1 else 0
+                P.hdy = 1
+                P.tilt = if (t < 2.5) 1 else 0
+            }
+        }
+    }
+
     private fun drawChar(beat: Double, live: Boolean) {
         val P = p
         val x0 = P.x0
         val ty = P.ty
+        val half = if (live) floor(beat * 2).toInt() else floor(idleT * 1.2).toInt()
         spr(LEGS[P.legs], x0, ty + NH + NB)
         spr(BODY, x0, ty + NH)
+        // しっぽ
+        val tr = ty + NH + NB - 1
+        val tx = x0 + 9
+        val w = half % 2
+        set(tx - 1, tr, 'F'); set(tx, tr, 'F'); set(tx + 1, tr + w, 'F'); set(tx + 2, tr + w, 'F')
+        set(tx + 3, tr + w - 1, 'S'); set(tx + 3, tr + w, 'S'); set(tx + 3, tr + w + 1, 'S')
         val hx = x0 + P.hdx
         val hy = ty + P.hdy
         spr(HEAD, hx, hy)
-        val blink = if (live) ((floor(beat * 2).toInt() + seed) % 23) == 0 else (idleT % 4.0) < 0.15
+        // 外鰓（拍の頭でぱっと広がる。反応 1 の間はずっと広がる）
+        val bf2 = if (live) beat - floor(beat) else 0.99
+        val kick = bf2 < 0.28
+        for (si in 0..1) {
+            val sd = si * 2 - 1
+            val bx = if (sd < 0) hx - 1 else hx + 9
+            val tl = P.tilt * (if (sd > 0) 1 else -1)
+            for (k in 0..2) {
+                val y = hy + 1 + k + tl
+                val l = if (kick || P.flare) 2 else 1 + ((half + k + (if (sd > 0) 1 else 0)) % 2)
+                set(bx, y, 'Y')
+                if (l >= 2) set(bx + sd, y + (k - 1), 'Y')
+                if (l >= 2 && (kick || P.flare)) set(bx + 2 * sd, y + (k - 1) * 2, 'S')
+            }
+        }
+        val blink = P.blink || (if (live) ((half + seed) % 23) == 0 else (idleT % 4.0) < 0.15)
         if (blink) {
-            set(hx + EYES[0], hy + EYES[1], 'G'); set(hx + EYES[2], hy + EYES[3], 'G')
+            set(hx + EYES[0], hy + EYES[1], 'F'); set(hx + EYES[2], hy + EYES[3], 'F')
         }
     }
 
@@ -605,8 +680,8 @@ private class PenguinScene(val seed: Int) {
 
     private fun frontLayer() {
         val P = p
-        line(P.shLx, P.shLy, P.lx, P.ly, 'G'.code); set(P.lx, P.ly, 'W')
-        line(P.shRx, P.shRy, P.rx, P.ry, 'G'.code); set(P.rx, P.ry, 'W')
+        line(P.shLx, P.shLy, P.lx, P.ly, 'F'.code); set(P.lx, P.ly, 'F')
+        line(P.shRx, P.shRy, P.rx, P.ry, 'F'.code); set(P.rx, P.ry, 'F')
         if (P.hasRec) {
             val rx = P.recX
             val ry = P.recY
@@ -623,6 +698,7 @@ private class PenguinScene(val seed: Int) {
             beamLayer(bt)
             pose(bt)
         } else idlePose()
+        reaction()
         drawChar(bt, playing)
         booth(bt, playing)
         frontLayer()
@@ -630,22 +706,27 @@ private class PenguinScene(val seed: Int) {
     }
 }
 
-/** ペンギン DJ のブース（64×24 の格子を最近傍の整数倍で拡大し、黒地の中央に置く） */
+/** もちウパ DJ のブース（64×24 の格子を最近傍の整数倍で拡大し、黒地の中央に置く） */
 @Composable
-fun DjCharacter(beatPhase: Float, bar: Int, bpm: Int, playing: Boolean, modifier: Modifier = Modifier) {
-    val scene = remember { PenguinScene((System.nanoTime() and 0x3FF).toInt()) }
+fun DjCharacter(
+    beatPhase: Float, bar: Int, bpm: Int, playing: Boolean, modifier: Modifier = Modifier,
+    aiEvent: Int = 0, aiEventBar: Int = -1,
+) {
+    val scene = remember { MochiScene((System.nanoTime() and 0x3FF).toInt()) }
     val tick = remember { mutableLongStateOf(0L) }
     val phaseS = rememberUpdatedState(beatPhase)
     val barS = rememberUpdatedState(bar)
     val bpmS = rememberUpdatedState(bpm)
     val playS = rememberUpdatedState(playing)
+    val aiS = rememberUpdatedState(aiEvent)
+    val aiBarS = rememberUpdatedState(aiEventBar)
     LaunchedEffect(scene) {
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
                 val dt = if (last == 0L) 0.0 else ((now - last) / 1e9).coerceIn(0.0, 0.1)
                 last = now
-                scene.advance(dt, bpmS.value, playS.value, phaseS.value)
+                scene.advance(dt, bpmS.value, playS.value, phaseS.value, aiS.value, aiBarS.value)
                 tick.longValue = now
             }
         }

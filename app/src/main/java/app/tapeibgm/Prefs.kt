@@ -19,7 +19,7 @@ object Prefs {
      */
     data class Fav(
         val seed: Long, val title: String, val genre: String, val date: String, val ver: Int = 1,
-        val seg: Int = 0, val mask: Long = -1L, val log: String = ""
+        val seg: Int = 0, val mask: Long = -1L, val log: String = "", val name: String = ""
     )
 
     fun init(ctx: Context) {
@@ -68,7 +68,7 @@ object Prefs {
                 out.add(
                     Fav(
                         o.getLong("seed"), o.optString("title"), o.optString("genre"), o.optString("date"), o.optInt("ver", 1),
-                        o.optInt("seg", 0), o.optLong("mask", -1L), o.optString("log", "")
+                        o.optInt("seg", 0), o.optLong("mask", -1L), o.optString("log", ""), o.optString("nm", "")
                     )
                 )
             }
@@ -90,6 +90,7 @@ object Prefs {
             o.put("seg", f.seg)
             o.put("mask", f.mask)
             if (f.log.isNotEmpty()) o.put("log", f.log)
+            if (f.name.isNotEmpty()) o.put("nm", f.name)
             arr.put(o)
         }
         p().edit().putString("favs", arr.toString()).apply()
@@ -99,14 +100,28 @@ object Prefs {
     fun favLog(seed: Long, ver: Int, seg: Int): String =
         favorites().firstOrNull { it.seed == seed && it.ver == ver && it.seg == seg }?.log ?: ""
 
+    /** お気に入りの名前を付け直す（AI が付けたとき）。なければ何もしない */
+    fun setFavName(seed: Long, ver: Int, seg: Int, name: String) {
+        val list = favorites()
+        var hit = false
+        val out = ArrayList<Fav>()
+        for (f in list) {
+            if (f.seed == seed && f.ver == ver && f.seg == seg) {
+                hit = true
+                out.add(f.copy(name = name))
+            } else out.add(f)
+        }
+        if (hit) saveFavs(out)
+    }
+
     fun isFavorite(seed: Long, ver: Int, seg: Int = 0): Boolean =
         favorites().any { it.seed == seed && it.ver == ver && it.seg == seg }
 
-    fun addFavorite(seed: Long, ver: Int, title: String, genre: String, seg: Int = 0, mask: Long = -1L, log: String = "") {
+    fun addFavorite(seed: Long, ver: Int, title: String, genre: String, seg: Int = 0, mask: Long = -1L, log: String = "", name: String = "") {
         val list = favorites().toMutableList()
         if (list.any { it.seed == seed && it.ver == ver && it.seg == seg }) return
         val date = SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN).format(Date())
-        list.add(0, Fav(seed, title, genre, date, ver, seg, mask, log))
+        list.add(0, Fav(seed, title, genre, date, ver, seg, mask, log, name))
         saveFavs(list)
     }
 

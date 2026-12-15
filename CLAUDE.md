@@ -116,18 +116,42 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - Request.kt の `Req10`：モード 0=おまかせ 1=集中 2=ノリ 3=チル 4=ディープ 5=おやすみ。目標の形は 16 個の float（テンポ帯・密度 DN・出来事 EV・変化 MU・高い打楽器 HT・ネタ NT・キック KK・味 8 つ）。Plan10.v11Update が 1 フレーズごとに 45% ずつ目標へ近づく。反映先：BPM の帯（step）・densTarget・味の重み（pickFlavour と味の目標）・大きな出来事の頻度と種類・小さな変化と入れ替えの確率・ハットなどの音量（lineGain）・ネタ（netaPct）・キック（kickMul＝やわらかさ＋kdFrom/kdTo の抜け）。約 25% の寄り道（applyBias）は帯の中で残る。
 - おまかせ（reqMode=0）は `pickAuto` が 19〜57 フレーズ（約 5〜15 分）ごとに集中・ノリ・チル・ディープから選ぶ（好みの倍率 `R<番号>`＋ 25% 寄り道、直前と同じものは避ける）。おやすみはおまかせでは選ばない。タイマー終了 10 分前に Engine が自動の `q`（auto）を入れる。AI がオンなら `requestMode` を受けて選ぶ（おまかせのときだけ。おやすみは残り 15% 未満のときだけ AiDj.parse が通す）。
 - 再現：`q`（リクエスト）・`z`（つまみ 0=静か 1=動き 2=テンポ↑ 3=テンポ↓。テンポは bpmOff と次のフレーズの bpmKick）・`s`（おやすみの残り fr。Plan が毎フレーズ sleepLeft から作ってログに入れる）・`d` の `la`（層の強さ）と `rm` はすべて Dir10 としてログに入り、お気に入りに保存される。**これらの扱いと v11Update の乱数の順を変えるとお気に入りが変わる。変えるなら ver=12。**
-- AI（AiDj.kt）：状態に `request`（selected / active / タイマー残り）と `userRequest`、返事に `levelAdjust`（kick/bass/stab/perc を 0.4〜1.4 に収める。12%/フレーズで 1 に戻る）・`requestMode`・`reply`。`AiDj.say`（ホームの「DJにひとこと」、AI オン＋キーありのときだけ表示）。
+- AI（AiDj.kt）：状態に `request`（selected / active / タイマー残り）と `userRequest`、返事に `levelAdjust`（kick/bass/stab/perc を 0.4〜1.4 に収める。12%/フレーズで 1 に戻る）・`requestMode`・`reply`。（v13 で `userRequest`・`reply`・`AiDj.say` は削除。AI に文字で要望を伝える機能は作らない）。
 - 好み（Learn.kt）：Rec に `mode`（評価時のリクエスト）。`Learn.curMode`（Engine が NowPlaying.reqEff から更新）と同じものは 1 倍、違うものは 0.55 倍。評価には `R<mode>` の点も入り、おまかせの選びに効く。
-- 画面：RequestUi.kt の `RequestBar`（Ui.kt の操作ボタンの上、ver>=11 のとき）。1 行のチップ（横スクロール可）＋ 🎛 でつまみとひとこと欄を開く（ダイアログなし）。Prefs.request に選びを保存。
+- 画面：RequestUi.kt の `RequestBar`（Ui.kt の操作ボタンの上、ver>=11 のとき）。1 行のチップ（横スクロール可）＋ 🎛 でつまみを開く（ダイアログなし。v13 でひとこと欄はなくした）。Prefs.request に選びを保存。
 
 
 - 無音よけ（v10・v11）：抜く仕組みが重なって全部の音が 0 になる小節では、キック（「ベースだけ」の最中はベース）を残す。音量だけの処理で乱数は使わないので、★の再現は変わらない。
 
 
-## v12（いまの標準）：重低音
+## v12：重低音
 
 - `SongPlan.CURRENT_VER = 12`。Engine.makeSource が ver>=12 で `Stream10Renderer(..., v11, v12)`、Plan10 に `v12` の印。**v11 以前の再生は変えない**：新しい設計・音はすべて `if (v12)` の中。乱数の引く回数は同じ（設計の選びの表だけ v12 では広い表を使う。ドローンは乱数を使わず `h10` のハッシュで決める）。
 - キックの設計は 11〜15（SUB BOOM・RUMBLE・DEEP ROUND・DUB THUD・PUNCH SUB。`Fl10.kTy` が声の種類＝Ev10.ty。`kickAff12`）。尾のサインは主音（41〜62Hz、高ければ 5 度下 `Plan10.subFreq`）に合わせる。Kick10 は同じ位相の尾（`KSUBA`/`KSUBT`）を足す。RUMBLE は Rumble12（3 本のコム＋歪み＋ローパス、キックの強さでよける）。ベースは 11〜15（SUB PULSE・REESE・SLOW SUB・DRONE・SUB ROLL。`Fl10.bTy` が Bass10 の ty 4〜8、`bassAff12`、サブ系は 1 オクターブ下 `bassRoot`）。味の重みは deep・dub・rolling に多め、チル・ディープ・おやすみでは新しい設計に 1.4〜1.7 倍（`lowBoost12`）。
 - ミックス（v12 のみ）：キックの包絡でベースを速くよける（`ke`・`be`）。Drone12（`Plan10.droneLevel`）はキックとベースによける。配列は最初に作るだけで、音を作る途中では確保しない。
 - 全部の版に効く仕上げ：LowMaster.kt（ローシェルフ・120Hz 以下モノラル・低域の倍音・やわらかいリミッター）。Engine の audioLoop でクロスフェードのあとに通す。設定「低音の強さ」（0〜4、初期 3）は Prefs.bassLevel／Engine.setBassLevel で、すぐ効く。生成ではないので再現には関わらない。
 - 試し聴き（Preview10／PreviewPlayer）も新しい設計（ty・主音の 1 オクターブ下・ランブル）に対応。
+
+
+## v13（いまの標準）：AI は「好みの分析」と「新しい素材の創造」だけ
+
+- `SongPlan.CURRENT_VER = 13`。Engine.makeSource が ver>=13 で `Stream10Renderer(..., v11, v12, v13)`、Plan10 に `v13` の印。**v12 以前の再生は変えない**：変更はすべて `if (v13)` の中（乱数の引く回数も ver≤12 は同じ。ネタ帳が空なら v13 の選びの表は v12 と同じ）。
+- **AI の使い方は 2 つだけ。文字での要望はない**（SayBox・`say`・`userRequest`・`reply` は削除。v12 以前の方向づけの呼び出しは ver<13 の流れにだけ残る）。通信は更新の確認と Gemini のみ。ログにキーは出さない。モデルは既存の自動選び（`askAuto`、良いモデルから・4 回まで・制限は休ませる）。キー・ネットがなければ何もせず、端末の中だけで動く。
+- **好みの分析**（AiDj.tasteDue → runTaste、AiLib.kt の `AiTaste`）：評価が約 10 件（`Learn.ratingCount` の差。初めては 5 件）かつ 15 分以上あけて、または 1 日 1 回。送るのは `Learn.historyForTaste`（Rec の target・点・`ctx`＝そのときの設計/味/ムード/BPM/密度・何分前）と設計の一覧。返事 JSON：`summary`（日本語 2〜4 行）・`designBias`（設計キー→倍率）・`flavourBias`・`moodHints`（focus/groove/chill/deep）・`bpmPref`（slow/midLow/midHigh/fast）・`densityPref`（sparse/mid/full）・`explore`。`AiTaste.parse` が知らないキーを捨て、倍率を 0.5〜1.8 に収める。`Learn.snapshotDir(useAi=true)`（ver>=13 のとき）の `mixPrior` が、ゆるく混ぜる（評価のない音は差の半分まで・評価のある音は差の 3 割・新しさで薄れる・最後は 0.35〜2.5）。混ぜた結果は ふつうの `b`（好みの倍率の写し）としてログに入る。約 25% の寄り道は変えない。
+- **新しい素材の創造**（AiDj.makeDue → runMake、`AiLib.parseNew`）：聞いた時間（`Learn.listenMinutes`）で 20〜40 分ごと、ネタ帳が 8 個未満・3 日 新しいものなしなら 8 分で。返事 JSON：`items`（最大 6）と任意の `setIdea`。item の形は type=perc/bass/stab/kick（`name` 英大文字 12 字・`ja` 12 字・`base`/`kind`＝土台の設計・`steps`＝16 ステップの強さ 0〜127、perc は `euclid`{k,n,rot} でもよい・bass は `notes`＝0/7/10/12 だけ・stab は `chord`＝許す音程だけ 3〜6 音・音の値は `AiLib.paramNames`）。`AiLib.build` が全部を範囲に収める（ヒット数の上限・音の値の下限と上限・小数は 4 桁に丸めて JSON で往復しても同じ）。`setIdea` は `steps`[{flavour, mood, minutes}]（20〜30 分）で、AiDj.stepSet が時間ごとに ふつうの `d`（味の目標＋ rm）として流れに渡す。
+- **AI のネタ帳**（AiLib、Prefs の JSON `ai_lib`）：約 200 個まで。いっぱいになったら `Learn.scoreOf` が低いもの→古いものから外す。番号は 100 以上でずっと増える（`K103` のような目印。評価・好みの倍率・Names10 は ふつうの設計と同じキーで動く。名前は `AiLib.nameJa/nameEn` が、消えたあとも覚えている）。LaneUi.ai が true なら、ホームの層の行に「AI」の印。設定の AI タブに一覧（▶ 試し聴き＝`Preview10.buildAi`・👍👎・✕ ＝ 6 秒は元に戻せる）。
+- **流れでの使い方**：AI の素材は土台の設計（base）の変化形。Plan10 は `aiK/aiB/aiS/aiP`（AiRef＝番号と種類）を持ち、`withAi` が選びの表の後ろに 1 列ずつ足す（重みは数だけで決める：1 つ min(0.05, 0.3/数)。中身は見ない）。選ばれたら `kickDesign` などは土台の番号のまま、`kickAi`/`bassAi`/`stabAi`/`Line10.ai` に中身を持つ（パターンと音の値を上書き。乱数の引く回数は ふつうの設計と同じ）。`doSwaps`・`lastUsed`・LaneUi のキーは `kickNum` などの AI 番号を使う。
+- **再現（お気に入り）**：Dir10 に 3 種類を足した。`a`＝この番号の素材を流れに知らせる（番号と種類の文字だけ。`Stream10Renderer.syncAi` が、流れの最初と、ネタ帳が変わったとき（`AiLib.rev`）に queue する）、`i`＝使った素材の**中身ぜんぶ**（`AiItem.toJson`。Plan10.logUse が、最初に使った瞬間に 1 度だけログへ）、`x`＝ネタ帳から消えた（もう選ばない）。再生では `a` で表を同じに作り、`i` で中身を読むので、ネタ帳から消しても同じに鳴る。**`a` の数・順番・重みの決め方と、選びの表の並びを変えると v13 のお気に入りが変わる**。
+- 設定：好みタブに「AIの好みの分析」（まとめ・日時・次に試すこと・「いま分析する」）。AI タブに オン・オフ・キー・モデル・好みの分析（回数と最後の時刻）・AIのネタ帳（個数・最後に作った時刻・「いま作る」・一覧）。ホームの AI の行は短い英語（`NEW PATTERN ADDED`／`TASTE UPDATED`／`NEW SET IDEA`、2 分で消える）。
+
+### v13 の追加（時間帯・暗黙の反応・ペア・A/B・セット案・名前・週のレポート）
+
+- **時間帯の文脈**（AiCtx.kt `Ctx`）：朝・昼・夕方・夜・深夜 × 平日・週末（0〜9）。Rec に `cx`（評価の時間帯）。`Learn.snapshotDir(useAi=true)` は「全体の点＋いまの時間帯の点×0.6」から倍率を作る（強さを分け合う）。時間帯が変わると Engine.v11Tick が `pushBias` を入れる（ログに入る）。AI の分析は `contextHints`（morning/day/evening/night/lateNight/weekday/weekend ごとの倍率）を返し、`AiTaste.priorsFor` が いまの時間帯のものをさらにゆるく混ぜる。おまかせのムード・味の選びは好みの倍率（`R*`・`F*`）を通るので、時間帯が効く。
+- **暗黙の反応**（`Learn.implicit`、Rec.kind="imp"。ver>=13 だけ）：skipfast（組み合わせが変わって 30 秒以内の NEXT）・vollow・pause・resume（60 秒以上止めたあと）・longlisten（同じ組み合わせを聞いた時間で 5 分）。点は −0.10 / −0.05 / −0.04 / +0.06 / +0.10 を `spread` する（明示の全体評価 ±0.35 よりずっと弱い）。同じ種類は 0.5 分あける・記録は 80 件まで。AI の入力には `IMPLICIT:<種類>` で入る。評価数（`ratingCount`）には数えない。
+- **ペア**：キー `~K3+B2`（`pairKey10`。キック×ベース・ベース×和音・パーカッション×パーカッションだけ）。`spread` が全体評価・⏭・暗黙の反応のとき、鳴っているペアに点をつける（ver>=13 だけ）。倍率は 0.5〜1.6。AI も `pairBias` を返せる。Plan10.applyBias が v13 のとき `pairF`（いま鳴っているほかの層との相性）を掛ける。乱数は引かない。
+- **A/B の聴き比べ**：AI が同じ `group` の `variant` A・B を作ると、AiItem.grp/ab が付く。流れ（v13）は B を、A を使ったあとの次の入れ替え（同じ種類の層）で入れる（`abHeld`・`abOverride`・`abPhase`。**重みは番号・組・A/B だけで決め、中身は見ない**。`a` のログに grp と A/B が入る）。両方が鳴り終わったら `AiLib.resolveAb` が、明示の評価（`Learn.explicitScore`）→暗黙を含む点の順で勝者を残し、もう一方を手放す（ネタ帳から消える→`x` がログに入る）。層の行に A / B の小さな印（LaneUi.ab）。
+- **セット案（アーク）**：AiDj.runArc。セッションの最初と聞いた時間で約 60 分ごと、良いモデルに 60 分の道しるべ（minute・mood・flavour・energy・bpm・label）を作ってもらい、`stepArc` が時間が来た道しるべを ふつうの `d`（味・BPM・密度・おまかせのムード）として流れに渡す（ログに入る。25% の寄り道はそのまま）。ホームの STATUS に `SET 23/60 MIN · RISING`（`AiDj.arcLine`）。
+- **お気に入りの名前**：★ を押すと、仮の名前（時間帯＋味。`AiNames.fallback`）がすぐ付き、AI がオンなら軽いモデルが 10 字までの名前を付ける（Prefs.Fav.name。設定の保存に出す）。
+- **週のレポート**：1 週間ごとに（`ai_first_use` か前回から）、良いモデルが短い日本語のレポートを書く（よく聞いた音 `Usage`・好みの変化・新しく試した音・ネタ帳の残した／手放した数）。`AiReport` に最後の 8 件。設定の好みタブに出す。
+- **キャラクターの反応**：NowPlaying.aiEvent（1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え）と aiEventBar（小節）。Plan10.aiEvent/aiEventBar が元。Ui.kt が DjCharacter に渡すだけ（Dj.kt は別担当）。
+- 呼び出しの頻度：軽い呼び出しは名前だけ。良いモデルは 好みの分析（評価 10 件ごと・最短 15 分）・創造（20〜40 分）・アーク（約 60 分）・週のレポートだけ。すべて IO コルーチン（音の処理とは別）。
