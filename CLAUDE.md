@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 
 ## このアプリだけの決まり
 
-- メロディは入れない（伴奏だけのBGM）。
+- メロディは入れない（伴奏だけのBGM）。**v14 だけの例外：歌えない短いくり返しの「セル」（低〜中の音域・やわらかい音色・小さな音程）は入れる。大きく跳ぶ・目立つ・歌える旋律は入れない。**
 - 曲の中身はすべて seed から決める。お気に入りで同じ曲を再生できるように、曲作り（SongPlan・BarGenerator・Generator など）に seed 以外の乱数を使わない。音を鳴らす側のノイズ（ハイハットやクラックルなど）だけは別の乱数でよい。
 - 音は全部シンセで作り、音源ファイル（wav・mp3 など）は入れない。
 - **ホーム画面は、やさしい短い英語を、ピクセルフォント（Silkscreen）で出す。設定画面は、やさしい短い日本語を、日本語ピクセルフォント（DotGothic16）で出す。** どちらも利用者（自分）が望んだため。ホームには日本語を使わない（Silkscreen に日本語の字が無い）。設定の文字は JpFont.kt の DotGothicFont（SettingsScreen の `ProvideTextStyle` で入れる）。設定の中の UpdateSection も日本語（変更メモも出す）、ホームの UpdateBanner は英語。ホームの文字は Pixel.kt の PixelFont（MaterialTheme の typography にも入れてある）。新しい表示を足すときも、ホームは英語・大文字・ピクセルのドット絵アイコン、設定は日本語で。
@@ -88,7 +88,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - 守ること：メロディなし・音は全部シンセ・音は静かめ（BGM）・ホームは 1 画面。
 
 
-## v9（いまの標準）：v8 を大きく変化させたミニマルテクノ
+## v9：v8 を大きく変化させたミニマルテクノ
 
 - ユーザーの声：「RIM がうるさい」「もっと変化があってよい」。`SongPlan.CURRENT_VER = 9`。Engine.makeSource が ver>=9 で `Stream9Renderer(seed, seg, mask)` を作る。**v1〜v8 の曲・乱数・音は変えない**（v9 は Stream9.kt＝Plan9 / Gen9 / Fl9 / Ev9 と Stream9Renderer.kt のコピー拡張で、Stream8.kt・Stream8Renderer.kt は触っていない。Camelot・Dsp・Reverb・Delay6・mf8 だけ共用）。お気に入りは (seed, フレーズ番号, ver=9, mask)。**Plan9.step の乱数の引き方・順番を変えるとお気に入りが変わる。変えるなら ver=10。** mask は Fl9（味 8 つ）の bit 集合。先頭 5 つは v8 と同じ並びで、並びは変えない・足すだけ。Prefs の flavours8 は v9 で足した 3 つ（rolling・percussive・acid）を一度だけオンにする（flavours9_added）。
 - **クリック系を静かに**：リム・スナップ・カウベルは「クリック系」で、同時に 1 本まで。リムは音量を v8 の約 −9 dB、周波数を下げ（820〜1420Hz）、減衰を短く（14ms）、立ち上がりをやわらげ、高域を丸める。ベロシティはランダムで弱め。パターンは 1 小節に 1〜3 発、出現の重みを小さくし、抜けたあとは 6〜11 フレーズ戻らない。居座っても 3 フレーズほどで抜ける。ハット・クラップも少し丸めて少し小さく。
@@ -99,7 +99,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **⏭**：次のフレーズの区切りで、4〜5 本の層が 2 回ずつ変わり、パーカッション・ベース・スタブ・味が動き、半分の確率で大きな出来事が起きる。
 
 
-## v10（いまの標準）：自分で育てる DJ
+## v10：自分で育てる DJ
 
 - `SongPlan.CURRENT_VER = 10`。Engine.makeSource が ver>=10 で `Stream10Renderer(seed, seg, mask, お気に入りのログ)` を作る。Stream10.kt / Stream10Renderer.kt は v9 のコピーに機能を足したもの（名前は 9→10）。**v1〜v9（Stream9*.kt 含む）は変えない。** Prefs.streamMask は Fl9 のまま（Fl10 と味の並びは同じ）。
 - 好み：Learn.kt。評価は 1 件ずつの記録（Rec：対象・点・聞いた時間の時刻）で、点は記録から計算する（取り消し＝記録を消す。評価の ✕・「元に戻す」・最近の評価 20 件）。半減期は聞いた時間で約 18 時間。倍率は 0.35〜2.5 倍（0 にならない）。**除外（ミュート）の仕組みは作らない。** 苦手はまれになるだけ。苦手の直後は ducking（その層を 0.65 倍）と、次のフレーズでの入れ替え（Dir10.sw）。
@@ -133,7 +133,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - 試し聴き（Preview10／PreviewPlayer）も新しい設計（ty・主音の 1 オクターブ下・ランブル）に対応。
 
 
-## v13（いまの標準）：AI は「好みの分析」と「新しい素材の創造」だけ
+## v13：AI は「好みの分析」と「新しい素材の創造」だけ
 
 - `SongPlan.CURRENT_VER = 13`。Engine.makeSource が ver>=13 で `Stream10Renderer(..., v11, v12, v13)`、Plan10 に `v13` の印。**v12 以前の再生は変えない**：変更はすべて `if (v13)` の中（乱数の引く回数も ver≤12 は同じ。ネタ帳が空なら v13 の選びの表は v12 と同じ）。
 - **AI の使い方は 2 つだけ。文字での要望はない**（SayBox・`say`・`userRequest`・`reply` は削除。v12 以前の方向づけの呼び出しは ver<13 の流れにだけ残る）。通信は更新の確認と Gemini のみ。ログにキーは出さない。モデルは既存の自動選び（`askAuto`、良いモデルから・4 回まで・制限は休ませる）。キー・ネットがなければ何もせず、端末の中だけで動く。
@@ -155,3 +155,16 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **週のレポート**：1 週間ごとに（`ai_first_use` か前回から）、良いモデルが短い日本語のレポートを書く（よく聞いた音 `Usage`・好みの変化・新しく試した音・ネタ帳の残した／手放した数）。`AiReport` に最後の 8 件。設定の好みタブに出す。
 - **キャラクターの反応**：NowPlaying.aiEvent（1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え）と aiEventBar（小節）。Plan10.aiEvent/aiEventBar が元。Ui.kt が DjCharacter に渡すだけ（Dj.kt は別担当）。
 - 呼び出しの頻度：軽い呼び出しは名前だけ。良いモデルは 好みの分析（評価 10 件ごと・最短 15 分）・創造（20〜40 分）・アーク（約 60 分）・週のレポートだけ。すべて IO コルーチン（音の処理とは別）。
+
+## v14（いまの標準）：プロセス型ミニマル
+
+- ユーザーの声：「単調でおもしろくない」。v13 までは 8 小節ごとに 1〜3 個のランダムな変化で、耳が追える過程も覚えられる短い型もなかった。v14 は、ミニマル・ミュージックの作り方に寄せる。出典（短く）：Reich「Music as a Gradual Process」（聞こえる、方向のある過程）・*Piano Phase*（フェーズ）・*Drumming*（beat substitution＝休符を音に 1 つずつ置き換える）・*Clapping Music*（打楽器のフェーズ）、Glass の加法的／減法的プロセス、Riley *In C*（短い型のくり返し）、Reich *Music for 18 Musicians*（長く保つ和音の輪と、はっきりした移り）、Margulis *On Repeat*（正確なくり返しが注意を他の層へ移し、体の参加を呼ぶ）。
+- `SongPlan.CURRENT_VER = 14`。Engine.makeSource が ver>=14 で `Stream10Renderer(..., v11, v12, v13, v14)`、Plan10 に `v14` の印（v14 は v13 も true）。**v13 以前の再生は変えない**：変更はすべて `if (v14)`／`(!v14 || ...)` の中で、v≤13 では乱数の引く回数・順番・式が同じ（`bpm` の揺れは `bj` に取り出しただけ）。新しい乱数は区間ごとの `Random(mix(seed xor 0x14A1L, フレーズ))` と輪の `0x14C0L`（Plan10.newSection14 / initHarmony14）だけ。
+- ファイル：**Minimal14.kt**＝`Cell14`（セル。cyc・deg・vel・時間順 tIdx・ビルドの順 rank）・`Cel14`（内蔵セル 13 個・音色 8 個＝0〜4 は音程あり、5〜7 は打楽器 clap/conga/wood・過程 5 個・選びの表）・`Chord14`（質 5 つの「音の表」6 音・和音の輪 3 つ）・`Sec14`（区間の状態と過程の計算）・`Min14`（セルの演奏データ、試し聴き）。Plan10 の v14 の部分は Stream10.kt の `newSection14` ほか（「v14：区間・和声・過程」）。声は Stream10Renderer.kt の `CellV14`／`CellPool14`（音色 5 つ・10 声のプール・確保なし・Ev10.CELL=5。x1 周波数・x2 減衰・x3 明るさ・x4 声の番号・n ゲート）。
+- **区間（Sec14）**：フレーズ（8 小節）の区切りで `bar0 >= sec.endBar`（または ⏭）のとき `newSection14`。長さは約 2〜6 分（FOCUS 112・GROOVE 64・CHILL 80・DEEP 144・SLEEP 96 小節を下限に、過程が 1 周する長さへ。上限 176 小節）。最後の 1 小節はひと息（`brk14`：キック・ベース・和音・セルが 0、打楽器 ×0.6）。⏭ はすぐ新しい区間（ひと息なし）。
+- **過程**：0=PHASE（声 2 のずれ＝歩数。1 周 cyc 歩）・1=BUILD（rank の順に置き換え。三角に戻る）・2=ADD/SUB（時間順 tIdx。三角）・3=INTERLOCK（セル 2＝セル 1 の空きに 3〜6 音。1 音ずつ）・4=AUGMENT（減衰×0.55〜2.75 と明るさの三角波。16 歩で 1 往復）。歩は `stepBars`（4 か 8）小節ごと、`Sec14.k(b)`。LAYER：打楽器 1 本（`layerId`）の `layerRank` で休符→音（`Plan10.layerOk14`）。SLEEP は BUILD/ADD を `subOnly`（引くだけ）にして終わりへ向けて小さく。
+- **和声**：`homeTonic`（カメロットの主音）＋輪（`ring`＝[根音の半音, 質]…）。区間ごとに `ringPos` を 1 つ進め、一周すると輪を選び直す（約 10% は途中でも）。キー移動はカメロットで ±1 か +7（輪の一周で 50%・ふだん 12%）。`tonic` は区間の和音の根音（ベース・トム・サブ・スタブが従う）。`retonic14` がスタブを近い高さへ写す。振り子（`pend`）は 4 小節ごとに A と B（輪の次）を行き来し、ベース・スタブ・セルは `Sec14.shiftAt/pcAt` で写す。セルは音の表の番号を保つので和音が変わっても輪郭は同じ。maj7 の質のときベースの b7 は 5 度に置き換える。
+- **境目だけの変化**：`bnd14`（境目）。区間の途中は mutateLanes・churn・ベース／スタブの入れ替え・大きな出来事・ネタ・質感・キックの抜け（v11Update）・リムの退場・テンポのゆれ（×0.25）を止める。大きな出来事の「キー移動」は v14 では出さない。ユーザーの操作（苦手の入れ替え・AI の方向づけ・⏭・好みの写し）は今まで通り。
+- **好み・AI**：キー `M0`〜`M7`（音色。ホームの CELL 行のキー。AI のセルは `C<番号>`）・`C0`〜（内蔵セル）・`X0`〜`X4`（過程）・`H0`〜`H2`（輪）。`applyBias`（約 25% は好みを無視）と `withAi`（`aiC`/`aiX`/`aiH`）で選ぶ。A/B・`logUse`（中身をログに）・`a`/`i`/`x` は他の種類と同じ。AiLib の新しい type：`cell`（base＝音色 0〜7、pat＝16 ステップの強さ、nt＝音の表の番号 0〜5、p[0]＝周期 3/5/6/12/16、3〜8 音）・`process`（base＝過程 0〜4、p＝[4|8 小節, 8〜22 フレーズ]）・`chordCycle`（steps＝[根音 0〜11, 質 0〜4] を 4〜11 個）。文字は `C`・`X`・`H`（`R` は ムードのキーなので使わない）。セット案（`Wp`）に `process`・`sectionPhrases` を足し、Dir10 の `pt`/`sl` で次の区間にだけ効く（ログに入る）。Preview10 は `M`/`C` を鳴らす（`Min14.preview`）。typeOrd10 は M/C/X/H をペアの学習から外す。
+- **画面**：LaneUi（slot 18=CELL・19=CELL 2、id 9000/9001、key は音色か AI の番号）。`nowPlaying10` の `morph` が `PHASE 5/16 · Am7`（`Plan10.status14`。英語なので `PixText.tag` はそのまま通す）、`barsLeft` は次の歩までの小節数。keyName は `homeTonic`。
+- 守ること：メロディのような目立つ線にしない・音は静かめ（セルはドラムの少し下）・確保は最初だけ・乱数は区間を作るときだけ・v13 以前を変えない。

@@ -68,6 +68,8 @@ object PixText {
     /** 流れの小さな出来事の表示（元は日本語）→ 英語。知らないものは空（出さない） */
     fun tag(ja: String): String {
         if (ja.isEmpty() || ja.contains("×")) return ""
+        // v14：もう英語の表示（例「PHASE 5/16 · Am7」）はそのまま出す
+        if (ja.all { it.code < 128 }) return ja
         return when (ja) {
             "パーカッション追加" -> "ADD PERC"
             "パーカッション抜け" -> "DROP PERC"
@@ -103,6 +105,7 @@ object PixText {
         'S' -> "STAB"
         'U' -> "PULSE"
         'N' -> "FX"
+        'M', 'C' -> if (l.id == 9001) "CELL 2" else "CELL"
         else -> l.en
     }
 

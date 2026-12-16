@@ -291,6 +291,9 @@ class Dir10(var ph: Int, val kind: String) {
     var rm = -1
     /** v13：AI の素材（a=ネタ帳から入れる・i=使った素材の中身・x=ネタ帳から消えた） */
     var item: AiItem? = null
+    /** v14：次の区間の過程（0〜4。-1=おまかせ）と区間の長さ（フレーズ。-1=おまかせ） */
+    var pt = -1
+    var sl = -1
 
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -339,6 +342,8 @@ class Dir10(var ph: Int, val kind: String) {
             putList(o, "av", avoid)
             if (ev.isNotEmpty()) o.put("e", ev)
             if (dens >= 0) o.put("d", dens)
+            if (pt >= 0) o.put("pt", pt)
+            if (sl > 0) o.put("sl", sl)
         }
         return o
     }
@@ -394,6 +399,8 @@ class Dir10(var ph: Int, val kind: String) {
             d.nz = o.optInt("nz", 0)
             d.fr = o.optDouble("fr", -1.0).toFloat()
             d.rm = o.optInt("rm", -1)
+            d.pt = o.optInt("pt", -1)
+            d.sl = o.optInt("sl", -1)
             if (o.has("g")) d.req = o.optInt("g", 0)
             val lj = o.optJSONObject("la")
             if (lj != null) {
@@ -431,6 +438,9 @@ class Ev10(
         const val PERC = 2
         const val STAB = 3
         const val NETA = 4
+
+        /** v14：セル（音程のある、やわらかい短い音。ty=音色 0〜4、x1=周波数、x2=減衰（秒）、x3=明るさ、x4=声の番号、n=ゲートの長さ） */
+        const val CELL = 5
     }
 }
 
@@ -443,7 +453,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false, val v14: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -560,6 +570,24 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     private var kickSet = false
     private var bassSet = false
     private var stabSet = false
+
+    // ---- v14：プロセス型ミニマル（区間・セル・過程・和音の輪）----
+    /** いまの区間。区間の境目（フレーズの区切り）でだけ作り直す */
+    @Volatile var sec: Sec14? = null
+    /** キーの主音（カメロットの主音）。和音の輪はここからの半音で書く。tonic は区間の和音の根音 */
+    var homeTonic = 9
+    private var ring: IntArray = Chord14.RINGS[0]
+    private var ringPos = 0
+    private var ringNum = -1
+    private var bnd14 = false
+    private var dirProc = -1
+    private var dirSecLen = -1
+    private val aiC = ArrayList<AiRef>()
+    private val aiX = ArrayList<AiRef>()
+    private val aiH = ArrayList<AiRef>()
+    private val cellHist = IntArray(2) { -1 }
+    private val procHist = IntArray(2) { -1 }
+    private val timbHist = IntArray(2) { -1 }
 
     /** キャラクターの反応用：0=なし 1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え。bar はそのときの小節 */
     @Volatile var aiEvent = 0
@@ -771,6 +799,10 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                     densLock = phrase + 6
                 }
                 aiIntent = d.intent
+                if (v14) {
+                    if (d.pt in 0..4) dirProc = d.pt
+                    if (d.sl in 8..22) dirSecLen = d.sl
+                }
                 if (v11) {
                     val la = d.la
                     if (la != null) {
@@ -808,6 +840,9 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             'B' -> aiB
             'S' -> aiS
             'P' -> aiP
+            'C' -> if (v14) aiC else return
+            'X' -> if (v14) aiX else return
+            'H' -> if (v14) aiH else return
             else -> return
         }
         aiNums.add(num)
@@ -880,6 +915,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         if (bassNum >= 0) out.add(bassNum)
         if (stabNum >= 0) out.add(stabNum)
         for (l in lines) if (l.endBar < 0 && l.aiNum >= 0) out.add(l.aiNum)
+        val sc = sec
+        if (v14 && sc != null) {
+            if (sc.cellNum >= 0) out.add(sc.cellNum)
+            if (sc.procNum >= 0) out.add(sc.procNum)
+            if (ringNum >= 0) out.add(ringNum)
+        }
         return out
     }
 
@@ -975,12 +1016,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         val kk = cur[Req10.KK]
         val kr = rq.nextFloat()
         val kl = rq.nextInt(4)
-        if (kk < 0.8f && bar0 >= kdTo + (if (kk > 0.25f) 8 else 0) && kr < 0.85f - kk) {
+        if (kk < 0.8f && bar0 >= kdTo + (if (kk > 0.25f) 8 else 0) && kr < 0.85f - kk && (!v14 || bnd14)) {
             kdFrom = bar0
             kdTo = bar0 + 8 * (if (kk <= 0.1f) 2 else 1 + kl % (if (kk < 0.3f) 3 else 2))
         }
         val pr = rq.nextInt(3)
-        if (effMode == 5 && sleepE(p) < 0.35f && forceEv < 0 && pr == 0 && evFree(bar0)) {
+        if (effMode == 5 && sleepE(p) < 0.35f && forceEv < 0 && pr == 0 && evFree(bar0) && (!v14 || bnd14)) {
             forceEv = if (rq.nextBoolean()) 9 else 6
         }
     }
@@ -1461,6 +1502,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         bpmFrom = bpm
         camNum = 1 + r.nextInt(12)
         tonic = Camelot.tonicOf(camNum, true)
+        if (v14) initHarmony14()
         rimBlock = 3 + r.nextInt(5)
         nextEvent = 3 + r.nextInt(3)
         netaNext = 2 + r.nextInt(3)
@@ -1755,6 +1797,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             ps[3] *= f
             if (f < 0.65f) ps[0] = 0f
         }
+        if (v14) ps[3] = 0f
         if (!free) {
             ps[0] = 0f
             ps[1] = 0f
@@ -1875,6 +1918,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         val r = Random(StreamGen.mix(seed xor 0x9D44L, p))
         val rq11 = Random(StreamGen.mix(seed xor 0x9E12L, p))
         applyEvents(p)
+        val sec0 = sec
+        bnd14 = v14 && p > 0 && (heavyNow || (sec0 != null && 8 * p >= sec0.endBar))
         if (v11) v11Update(p)
         if (p == 0) {
             initState(r)
@@ -1882,11 +1927,13 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 bpm = clampF(bpm, bpmLo11(), bpmHi11())
                 bpmFrom = bpm
             }
+            if (v14) newSection14(true)
             return
         }
         val bar0 = 8 * p
         val heavy = heavyNow
         heavyNow = false
+        val bnd = bnd14
 
         // テンポ（1 フレーズで少し動く）
         bpmFrom = bpm
@@ -1901,7 +1948,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             bc += f * ctr[i]
         }
         if (bw > 0f) tb = tb * 0.7f + (bc / bw) * 0.3f
-        bpm += (r.nextFloat() - 0.5f) * 0.8f + (tb - bpm) * 0.05f
+        val bj = (r.nextFloat() - 0.5f) * 0.8f
+        bpm += (if (v14 && !bnd) bj * 0.25f else bj) + (tb - bpm) * 0.05f
         if (v11) {
             bpm += bpmKick
             bpmKick = 0f
@@ -1949,7 +1997,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
         // 長く居座るリムは抜ける
         for (l in lines) {
-            if (l.kind == 2 && l.endBar < 0 && bar0 - l.startBar >= 24 && r.nextInt(2) == 0) {
+            if (l.kind == 2 && l.endBar < 0 && bar0 - l.startBar >= 24 && (!v14 || bnd) && r.nextInt(2) == 0) {
                 retire(r, l, bar0, 8)
                 chg = "リム抜け"
             }
@@ -1958,19 +2006,24 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
         // 1〜3 本の層が小さな変化
         val mf = if (v11 && curInit) clampF(cur[Req10.MU] * (1f + 0.15f * nzE), 0.3f, 1.6f) else 1f
-        if (!v11 || heavy || rq11.nextFloat() < 0.45f + 0.55f * minOf(mf, 1f)) mutateLanes(r, heavy)
-        if (v11 && !heavy && mf > 1f && rq11.nextFloat() < mf - 1f) mutateLanes(r, false)
+        // v14：区間の途中では、ランダムな変化はしない（過程だけが動く）。境目でだけ変える
+        if (!v14 || bnd) {
+            if (!v11 || heavy || rq11.nextFloat() < 0.45f + 0.55f * minOf(mf, 1f)) mutateLanes(r, heavy)
+            if (v11 && !heavy && mf > 1f && rq11.nextFloat() < mf - 1f) mutateLanes(r, false)
+        }
 
-        // パーカッションの出入り・入れ替え（16 小節の区切り）
-        if (heavy || (p % 2 == 0 && r.nextFloat() < 0.45f * mf)) churn(r, bar0)
+        // パーカッションの出入り・入れ替え（16 小節の区切り。v14 は区間の境目だけ）
+        val doChurn = if (v14) (heavy || (bnd && r.nextFloat() < 0.6f * mf)) else (heavy || (p % 2 == 0 && r.nextFloat() < 0.45f * mf))
+        if (doChurn) churn(r, bar0)
 
         // ベース（と、ときどきキックとキー）の入れ替え（32 小節の区切り）
         var keyMoved = false
-        if (heavy || (p % 4 == 0 && r.nextFloat() < 0.45f * mf)) {
+        val doBass = if (v14) (heavy || (bnd && r.nextFloat() < 0.4f * mf)) else (heavy || (p % 4 == 0 && r.nextFloat() < 0.45f * mf))
+        if (doBass) {
             newBass(r, bar0)
             chg = "ベース入れ替え中"
             if (r.nextInt(if (heavy) 2 else 3) == 0) newKick(r)
-            if (r.nextFloat() < (if (heavy) 0.5f else 0.25f)) {
+            if (r.nextFloat() < (if (heavy) 0.5f else 0.25f) && !v14) {
                 moveKey(r)
                 keyMoved = true
                 chg = "ベース入れ替え中 · キー移動"
@@ -1978,7 +2031,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         }
         if (keyMoved) {
             newStab(r, bar0, stabOn)
-        } else if ((heavy && r.nextBoolean()) || (p % 4 == 2 && r.nextFloat() < 0.45f * mf)) {
+        } else if (if (v14) ((heavy && r.nextBoolean()) || (bnd && r.nextFloat() < 0.5f * mf)) else ((heavy && r.nextBoolean()) || (p % 4 == 2 && r.nextFloat() < 0.45f * mf))) {
             newStab(r, bar0, false)
             chg = if (stabOn) "スタブ入れ替え中" else "スタブ抜け"
         }
@@ -1995,7 +2048,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             forceEv = -1
         } else if (heavy) {
             if (r.nextBoolean()) arrangeEvent(r, bar0)
-        } else if (p >= nextEvent) {
+        } else if (if (v14) (bnd && r.nextFloat() < 0.45f) else p >= nextEvent) {
             arrangeEvent(r, bar0)
             val ei = 4 + r.nextInt(5)
             nextEvent = if (v11 && curInit) p + Math.round(ei / clampF(cur[Req10.EV] * (1f + 0.15f * nzE), 0.3f, 2f)) else p + ei
@@ -2005,7 +2058,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         if (netaKind >= 0 && bar0 > netaBar) netaKind = -1
         val nx = r.nextInt(6)
         val nq = r.nextInt(100)
-        if (netaKind < 0 && p >= netaNext) {
+        if (netaKind < 0 && p >= netaNext && !v14) {
             netaNext = p + 3 + nx
             if (nq < netaPct()) {
                 netaKind = weighted(r, applyBias(r, floatArrayOf(1f, 0.8f, 0.6f, 0.8f, 0.7f), "N"))
@@ -2016,7 +2069,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             }
         }
 
-        if (p % 4 == 3 && r.nextFloat() < 0.25f) pickTex(r)
+        if (if (v14) (bnd && r.nextFloat() < 0.5f) else (p % 4 == 3 && r.nextFloat() < 0.25f)) pickTex(r)
 
         var i = lines.size - 1
         while (i >= 0) {
@@ -2024,6 +2077,271 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             if (e in 0..bar0) lines.removeAt(i)
             i--
         }
+        if (v14 && bnd) newSection14(false)
+    }
+
+    // ---- v14：区間・和声・過程 ----
+    /** セルの音量（おやすみで小さく、AI の「和音の強さ」にも従う）。ドラムより少し下に置く */
+    fun cellGain14(): Float {
+        var g = 0.85f
+        if (v11) {
+            g *= laneAdj[2]
+            if (effMode == 5) g *= 0.35f + 0.65f * sleepE(phrase)
+        }
+        return g
+    }
+
+    fun qual14(b: Int): Int = sec?.qAt(b) ?: 0
+
+    /** 振り子のとき、この小節の和音の根音の、区間の和音（tonic）からのずれ（半音）。ベースと和音が使う */
+    fun chShift14(b: Int): Int = sec?.shiftAt(b) ?: 0
+
+    fun layerOk14(l: Line10, b: Int, s: Int): Boolean {
+        val sc = sec ?: return true
+        return sc.layerOk(l.id, b, s)
+    }
+
+    /** ホームの STATUS に出す短い英語（例「PHASE 5/16 · Am7」） */
+    fun status14(b: Int): String {
+        val s = sec ?: return ""
+        return s.procText(b) + " · " + Chord14.name(s.pcAt(b), s.qAt(b))
+    }
+
+    /** 次の過程の一歩までの小節数（NEXT CHANGE の表示用。0〜stepBars-1） */
+    fun barsToStep14(b: Int): Int {
+        val s = sec ?: return 0
+        val r = (b - s.startBar) % s.stepBars
+        return if (r < 0) 0 else s.stepBars - 1 - r
+    }
+
+    private fun initHarmony14() {
+        homeTonic = tonic
+        val rr = Random(StreamGen.mix(seed xor 0x14C0L, 0))
+        pickRing14(rr)
+        ringPos = rr.nextInt(ring.size / 2)
+        tonic = (homeTonic + ring[2 * ringPos]) % 12
+    }
+
+    /** 和音の輪を選ぶ（好みと AI の輪が効く。約 25% は好みを無視） */
+    private fun pickRing14(rr: Random) {
+        val tab = floatArrayOf(1f, 1f, 1f)
+        val nb = tab.size
+        val d0 = abOverride(weighted(rr, applyBias(rr, withAi(tab, aiH), "H", aiH)), aiH, nb)
+        val ref = aiPick(aiH, d0, nb)
+        val ai = if (ref != null) aiData[ref.num] else null
+        val st = if (ai != null) ai.steps else null
+        if (ref != null && ai != null && st != null && st.size >= 4) {
+            val a = IntArray(st.size * 2)
+            for (i in st.indices) {
+                a[2 * i] = ((st[i][0] % 12) + 12) % 12
+                a[2 * i + 1] = st[i][1].coerceIn(0, 4)
+            }
+            ring = a
+            ringNum = ref.num
+            lastUsed["H" + ref.num] = phrase
+            logUse(ai)
+        } else {
+            val di = if (d0 in 0 until nb) d0 else 0
+            ring = Chord14.RINGS[di]
+            ringNum = -1
+            lastUsed["H$di"] = phrase
+        }
+        ringPos = 0
+    }
+
+    private fun moveHome14(rr: Random) {
+        val x = rr.nextFloat()
+        val dn = if (x < 0.4f) 1 else if (x < 0.8f) -1 else 7
+        camNum = (((camNum - 1 + dn) % 12) + 12) % 12 + 1
+        homeTonic = Camelot.tonicOf(camNum, true)
+    }
+
+    /** 区間の境目：輪の次の和音へ（ときどき輪を替え、キーを動かす） */
+    private fun advanceHarmony14(rr: Random) {
+        ringPos = (ringPos + 1) % (ring.size / 2)
+        val wrapped = ringPos == 0
+        if (wrapped || rr.nextFloat() < 0.1f) pickRing14(rr)
+        if (rr.nextFloat() < (if (wrapped) 0.5f else 0.12f)) moveHome14(rr)
+    }
+
+    /** 区間の和音の根音に移る。和音（スタブ）は形を保ったまま、近い高さで写す（ベースは bassRoot が tonic から決める） */
+    private fun retonic14(np: Int) {
+        if (np == tonic) return
+        val d = ((np - tonic + 18) % 12) - 6
+        tonic = np
+        for (k in stabChord.indices) {
+            var n = stabChord[k] + d
+            if (n > 74) n -= 12
+            if (n < 46) n += 12
+            stabChord[k] = n
+        }
+        rebuildStab()
+    }
+
+    /** 新しい区間を作る（フレーズの区切りで、乱数は seed と区間の頭のフレーズだけから） */
+    private fun newSection14(first: Boolean) {
+        val bar0 = 8 * phrase
+        val rr = Random(StreamGen.mix(seed xor 0x14A1L, phrase))
+        val mood = if (effMode in 1..5) effMode else 1
+        val s = Sec14()
+        s.startBar = bar0
+
+        // 和声：輪の次の和音（振り子のときは、その次との行き来）
+        if (!first) advanceHarmony14(rr)
+        val nr = ring.size / 2
+        val a = ringPos % nr
+        val bi = (a + 1) % nr
+        s.pcA = (homeTonic + ring[2 * a]) % 12
+        s.qA = ring[2 * a + 1]
+        s.pcB = (homeTonic + ring[2 * bi]) % 12
+        s.qB = ring[2 * bi + 1]
+        s.pend = rr.nextFloat() < (if (mood == 4) 0.45f else if (mood == 1) 0.15f else 0.3f)
+        retonic14(s.pcA)
+
+        // 音色とセル
+        val tp = applyBias(rr, Cel14.timbreTab(mood), "M")
+        var ti = pickAvoid(rr, tp, timbHist)
+        pushHist(timbHist, ti)
+        val nCell = Cel14.N
+        val ctab = Cel14.cellTab(mood, ti >= 5)
+        val ct = abOverride(pickAvoid(rr, applyBias(rr, withAi(ctab, aiC), "C", aiC), cellHist), aiC, nCell)
+        pushHist(cellHist, ct)
+        val cref = aiPick(aiC, ct, nCell)
+        val cai = if (cref != null) aiData[cref.num] else null
+        val cell: Cell14
+        if (cref != null && cai != null) {
+            cell = Cel14.fromAi(cai)
+            s.cellNum = cref.num
+            ti = cai.base.coerceIn(0, 7)
+            lastUsed["C" + cref.num] = phrase
+            logUse(cai)
+        } else {
+            val di = if (ct in 0 until nCell) ct else 0
+            cell = Cel14.design(di)
+            s.cellDesign = di
+            lastUsed["C$di"] = phrase
+        }
+        lastUsed["M$ti"] = phrase
+        s.timbre = ti
+        s.cell = cell
+        cell.shuffleRank(rr)
+
+        // 過程（フェーズ・ビルド・足して引く・かみ合い・のびていく）
+        val pitched = ti < 5
+        val canInter = cell.cyc >= 12 && cell.cyc - cell.n >= 3
+        val ptab = Cel14.procTab(mood, canInter, pitched, cell.n)
+        var pi: Int
+        var pnum = -1
+        var aiSb = -1
+        var aiMin = -1
+        if (dirProc in 0..4) {
+            pi = dirProc
+        } else {
+            val pd = abOverride(pickAvoid(rr, applyBias(rr, withAi(ptab, aiX), "X", aiX), procHist), aiX, 5)
+            pushHist(procHist, pd)
+            val pref = aiPick(aiX, pd, 5)
+            val pai = if (pref != null) aiData[pref.num] else null
+            if (pref != null && pai != null) {
+                pi = pai.base.coerceIn(0, 4)
+                pnum = pref.num
+                val pp = pai.p
+                if (pp != null && pp.size >= 2) {
+                    aiSb = if (pp[0] < 6f) 4 else 8
+                    aiMin = pp[1].toInt()
+                }
+                lastUsed["X" + pref.num] = phrase
+                logUse(pai)
+            } else {
+                pi = if (pd in 0..4) pd else 0
+                lastUsed["X$pi"] = phrase
+            }
+        }
+        dirProc = -1
+        if (pi == 3 && !canInter) pi = 0
+        if (pi == 4 && !pitched) pi = 1
+        if (cell.n < 3 && (pi == 1 || pi == 2)) pi = 0
+        if (mood == 5 && pi == 1) pi = 2
+        if (pi == 3) {
+            val c2 = Cell14.complement(cell, rr)
+            if (c2 == null) pi = 0 else s.cell2 = c2
+        }
+        s.proc = pi
+        s.procNum = pnum
+
+        // 歩の間隔（4 か 8 小節）と区間の長さ（約 2〜6 分）
+        var sb = if (mood == 2) 4 else 8
+        if (mood != 5 && rr.nextFloat() < 0.2f) sb = 12 - sb
+        if (aiSb > 0) sb = aiSb
+        var mb = when (mood) {
+            1 -> 112
+            2 -> 64
+            3 -> 80
+            4 -> 144
+            else -> 96
+        }
+        if (aiMin in 8..22) mb = aiMin * 8
+        if (dirSecLen in 8..22) mb = dirSecLen * 8
+        dirSecLen = -1
+        s.subOnly = mood == 5 && pi == 2
+        s.rev = !s.subOnly && pi == 1 && (mood == 3 || mood == 4) && rr.nextFloat() < 0.3f
+        s.fadeOut = mood == 5
+        val c2n = s.cell2
+        val period = when (pi) {
+            0 -> cell.cyc
+            1, 2 -> 2 * (cell.n - 1)
+            3 -> 2 * ((if (c2n != null) c2n.n else 2) - 1)
+            else -> 16
+        }
+        val per = if (period < 2) 2 else period
+        var total = 1
+        var secBars = 16
+        while (true) {
+            var loops = if (s.subOnly) 1 else maxOf(1, (mb + per * sb - 1) / (per * sb))
+            while (loops > 1 && ((per * loops * sb + 8 + 7) / 8) * 8 > 176) loops--
+            val tt = if (s.subOnly) maxOf(1, cell.n - 1) else per * loops
+            secBars = ((tt * sb + 8 + 7) / 8) * 8
+            total = tt
+            if (secBars <= 176 || sb <= 4) break
+            sb = 4
+        }
+        if (secBars < mb) secBars = minOf(176, ((mb + 7) / 8) * 8)
+        s.stepBars = sb
+        s.total = total
+        s.period = per
+        s.endBar = bar0 + secBars
+        s.two = pi == 0 || pi == 3
+        s.emerge = pi == 0 && pitched && mood != 5 && rr.nextFloat() < 0.5f
+        s.oct = if (mood == 4) -12 else 0
+
+        // 打楽器 1 本の過程（LAYER）：休符を音に置き換えていく（おやすみは逆に減らす）
+        s.layerId = -1
+        val lpct = if (mood == 2) 0.7f else if (mood == 5) 0.4f else 0.5f
+        if (rr.nextFloat() < lpct) {
+            val cand = ArrayList<Line10>()
+            for (l in lines) {
+                if (l.endBar >= 0 || Fl10.isClk(l.kind) || l.id == stripKeep) continue
+                var h = 0
+                for (x in 0 until 16) if (l.v[x] > 0) h++
+                if (h in 4..12) cand.add(l)
+            }
+            if (cand.isNotEmpty()) {
+                val l = cand[rr.nextInt(cand.size)]
+                val order = ArrayList<Int>()
+                for (x in 0 until 16) if (l.v[x] > 0) order.add(x)
+                for (i in order.size - 1 downTo 1) {
+                    val j = rr.nextInt(i + 1)
+                    val t = order[i]
+                    order[i] = order[j]
+                    order[j] = t
+                }
+                for (x in 0 until 16) s.layerRank[x] = -1
+                for (k in order.indices) s.layerRank[order[k]] = k
+                s.layerHits = order.size
+                s.layerId = l.id
+                s.layerRev = mood == 5
+            }
+        }
+        sec = s
     }
 
     // ---- 小節ごとの層の状態 ----
@@ -2040,13 +2358,20 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     private fun bpmHi11(): Float = clampF(cur[Req10.BH] + bpmOff, bpmLo11() + 0.5f, 129f)
 
+    /** v14：区間の最後の 1 小節は「ひと息（ブレイク）」。キック・ベース・和音・セルを抜く（打楽器は小さく残す）。v13 以前は 1 */
+    private fun brk14(b: Int): Float {
+        if (!v14) return 1f
+        val s = sec ?: return 1f
+        return if (b == s.endBar - 1) 0f else 1f
+    }
+
     private fun rawKick(b: Int): Float {
-        val m = lowMul(b) * supp(b, spKind <= 1)
+        val m = lowMul(b) * supp(b, spKind <= 1) * brk14(b)
         if (!v11 || !curInit) return m
         return m * (0.5f + 0.5f * clampF(cur[Req10.KK], 0f, 1f)) * laneAdj[0] * ramp(b, kdFrom, kdTo)
     }
 
-    private fun rawBass(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2) * (if (v11) laneAdj[1] else 1f)
+    private fun rawBass(b: Int): Float = lowMul(b) * stripMul(b) * supp(b, spKind == 2) * (if (v11) laneAdj[1] else 1f) * brk14(b)
 
     private fun rawLine(l: Line10, b: Int): Float {
         var g = 1f
@@ -2058,6 +2383,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         if (g < 0.2f) g = 0.2f
         if (g > 1f) g = 1f
         var m = (if (l.id == stripKeep) g else g * stripMul(b)) * supp(b, l.id == spKeep)
+        if (v14 && brk14(b) == 0f) m *= 0.6f
         if (v11 && curInit) {
             m *= laneAdj[3]
             if (isHighPerc(l.kind)) m *= clampF(cur[Req10.HT], 0.15f, 1.3f)
@@ -2109,7 +2435,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     fun stabGain(b: Int): Float {
         val g = (b - stabFrom + 1) / 4f
         val gg = if (g > 1f) 1f else if (g < 0.25f) 0.25f else g
-        return gg * stripMul(b) * supp(b, false) * (if (v11) laneAdj[2] else 1f)
+        return gg * stripMul(b) * supp(b, false) * (if (v11) laneAdj[2] else 1f) * brk14(b)
     }
 
     fun stabHit(b: Int, s: Int): Boolean {
@@ -2139,6 +2465,10 @@ object Gen10 {
         val tb = p.tomBase()
         val kty = p.kickTy()
         val row = p.kickRow(b)
+        val v14 = p.v14
+        val bsh = if (v14) p.chShift14(b) else 0
+        val maj14 = v14 && p.qual14(b) == 1
+        val stabCh = if (bsh == 0) p.stabCur else IntArray(p.stabCur.size) { p.stabCur[it] + bsh }
         for (s in 0 until 16) {
             val pos = b + s / 16f
             val odd = (s and 1) == 1
@@ -2150,9 +2480,11 @@ object Gen10 {
             if (bOn && p.bassV[s] > 0) {
                 val tt = (base + 0.01 * step + (if (odd) p.bassSw * step else 0.0)).toInt()
                 val len = (step * p.bassLen * 0.9).toInt()
+                val bn0 = p.bassN[s]
+                val bn = if (maj14 && bn0 == 10) 7 else bn0
                 out.add(
                     Ev10(
-                        tt, Ev10.BASS, p.bassTy, p.bassV[s] / 127f * 0.9f * bMul, 0f, mf8(bm + p.bassN[s]), p.bassAd,
+                        tt, Ev10.BASS, p.bassTy, p.bassV[s] / 127f * 0.9f * bMul, 0f, mf8(bm + bsh + bn), p.bassAd,
                         p.bassTop * (1f + 0.4f * p.au(1, pos)), p.bassCd * (1f + 0.35f * p.au(2, pos)), p.bassLo, p.bassQ, len, null
                     )
                 )
@@ -2161,6 +2493,7 @@ object Gen10 {
                 val v = ln.v[s]
                 if (v == 0 || !p.lineOn(ln, b)) continue
                 if (ln.prob < 1f && s % 4 != 0 && h10(b, s, ln.id + 7) > ln.prob) continue
+                if (v14 && !p.layerOk14(ln, b, s)) continue
                 val g = p.lineGain(ln, b)
                 if (g <= 0f) continue
                 val sw = if (odd) (p.swing + ln.sw) * step else 0.0
@@ -2234,7 +2567,7 @@ object Gen10 {
                     )
                 )
             }
-            if (sOn && p.stabHit(b, s)) {
+            if (sOn && p.stabHit(b, s) && (!v14 || p.stabGain(b) > 0f)) {
                 val tt = (base + 0.02 * step + (if (odd) p.stabSw * step else 0.0)).toInt()
                 var q = p.stabQ + 0.15f * p.au(4, pos)
                 if (q < 0.25f) q = 0.25f
@@ -2244,11 +2577,12 @@ object Gen10 {
                 out.add(
                     Ev10(
                         tt, Ev10.STAB, p.stabTy, p.stabVel(b, s) * Fl10.sLv[p.stabDesign] * p.stabGain(b) * p.stabAcc, pan,
-                        p.stabTop * (1f + 0.35f * p.au(3, pos)), p.stabDec, p.stabFd, q, p.stabMin, 0f, 0, p.stabCur
+                        p.stabTop * (1f + 0.35f * p.au(3, pos)), p.stabDec, p.stabFd, q, p.stabMin, 0f, 0, stabCh
                     )
                 )
             }
         }
+        if (v14) Min14.bar(p, b, t0, bs, out)
     }
 }
 
@@ -2308,6 +2642,28 @@ fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
             )
         )
     }
+    val sc14 = p.sec
+    if (p.v14 && sc14 != null) {
+        val kk = sc14.k(bar)
+        val bb = bar - sc14.startBar
+        val con = bar >= sc14.startBar && bar < sc14.endBar - 1
+        val v1 = IntArray(16)
+        val v2 = IntArray(16)
+        if (bb >= 0) {
+            for (s in 0 until 16) {
+                val m = bb * 16 + s
+                if (sc14.deg1(m % sc14.cell.cyc, kk) >= 0) v1[s] = 100
+                if (sc14.deg2(m, kk) >= 0) v2[s] = 100
+            }
+        }
+        val ck = if (sc14.cellNum >= 0) "C" + sc14.cellNum else "M" + sc14.timbre
+        val ti = sc14.timbre.coerceIn(0, 7)
+        val cja = if (sc14.cellNum >= 0) (AiLib.nameJa(sc14.cellNum) ?: "AIのセル") else Cel14.tJa[ti]
+        val cen = if (sc14.cellNum >= 0) (AiLib.nameEn(sc14.cellNum) ?: "AI CELL") else Cel14.tEn[ti]
+        val cnote = if (sc14.pitched) noteStr10(Min14.cellBase(sc14.pcAt(bar), sc14.oct)) else ""
+        out.add(LaneUi(9000, 18, ck, cja, cen, 1, cnote, stepsOf(v1, con), con, 42, sc14.cellNum >= 0, ' '))
+        if (sc14.two) out.add(LaneUi(9001, 19, ck, "セル2", cen, 1, cnote, stepsOf(v2, con), con, 41, sc14.cellNum >= 0, ' '))
+    }
     for (l in p.lines) {
         if (!p.lineOn(l, bar)) continue
         val on = p.lineGain(l, bar) > 0f
@@ -2339,26 +2695,30 @@ fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
 fun nowPlaying10(
     seed: Long, mask: Long, p: Plan10, bar: Int, stepPos: Float, playing: Boolean, bands: FloatArray, bpm: Int, chg: String
 ): NowPlaying {
-    val key = Theory.noteName(p.tonic, Theory.useFlats(p.tonic, true)) + "m"
+    val kt = if (p.v14) p.homeTonic else p.tonic
+    val key = Theory.noteName(kt, Theory.useFlats(kt, true)) + "m"
     val flav = Fl10.nameOf(p.w)
     val lay = layersJa10(p, bar)
     return NowPlaying(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
+        ver = if (p.v14) 14 else if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
-        keyName = key + " " + Camelot.code(p.tonic, true),
+        keyName = key + " " + Camelot.code(kt, true),
         bpm = bpm,
         timeSig = "4/4",
         progName = flav,
         progAlt = lay,
         generated = true,
         stream = true,
-        barsLeft = 7 - (bar % 8),
-        morph = if (chg.isNotEmpty()) chg else lay,
+        barsLeft = if (p.v14) p.barsToStep14(bar) else 7 - (bar % 8),
+        morph = if (p.v14) {
+            val ev = if (chg.isNotEmpty()) PixText.tag(chg) else ""
+            p.status14(bar) + (if (ev.isNotEmpty()) " · $ev" else "")
+        } else if (chg.isNotEmpty()) chg else lay,
         spectrum = bands,
         step = stepPos.toInt().coerceIn(0, 15),
         lanes = lanes10(p, bar),
@@ -2376,8 +2736,8 @@ fun nowPlaying10(
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false): NowPlaying {
-        val p = Plan10(seed, mask, v11, v12, v13)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false, v14: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11, v12, v13, v14)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }
@@ -2403,6 +2763,7 @@ object Preview10 {
     private fun buildAi(letter: Char, num: Int, bpm: Int, tonic: Int): Pair<List<Ev10>, Int>? {
         val it = AiLib.find(num) ?: return null
         if (it.isSet || AiLib.letter(it.type) != letter) return null
+        if (letter == 'C') return Min14.previewAi(it, bpm, tonic)
         val p = it.p ?: return null
         val b = it.base
         val bs = 240.0 / bpm.coerceIn(60, 200) * Dsp.SRD
@@ -2638,6 +2999,12 @@ object Preview10 {
                     }
                     out.add(Ev10((bs * b + s * step).toInt(), Ev10.PERC, n, vel, 0f, x1, x2, 0f, 1f, 0f, 0f, 0, null))
                 }
+            }
+            'M', 'C' -> {
+                val di = if (key[0] == 'C') n else (if (n >= 5) 12 else 0)
+                val ti = if (key[0] == 'M') n else (if (di == 12) 5 else 0)
+                if (ti !in 0..7 || di !in 0 until Cel14.N) return null
+                return Min14.preview(Cel14.design(di), ti, bpm, tonic)
             }
             else -> return null
         }

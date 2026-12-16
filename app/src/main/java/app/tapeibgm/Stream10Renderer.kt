@@ -748,19 +748,152 @@ private class Neta10 {
     }
 }
 
+/**
+ * v14：セルの声。やわらかい、音程のある短い音。ty 0=マリンバ 1=ミュートプラック 2=フェルトピアノ 3=やわらかい FM ベル 4=やわらかいオルガン。
+ * x1=周波数 x2=減衰の時定数（秒） x3=明るさ（0〜1） n=ゲートの長さ（サンプル。オルガンだけ）。確保は最初だけ。
+ */
+private class CellV14 {
+    var on = false
+    private var ty = 0
+    private var ph = 0f
+    private var ph2 = 0f
+    private var ph3 = 0f
+    private var inc = 0f
+    private var env = 0f
+    private var aMul = 0.999f
+    private var e2 = 0f
+    private var m2 = 0.99f
+    private var vel = 0f
+    private var pl = 0.7f
+    private var pr = 0.7f
+    private var age = 0
+    private var gate = 0
+    private var lp = 0f
+    private var bright = 0.6f
+
+    fun hit(e: Ev10) {
+        ty = e.ty
+        inc = e.x1 / Dsp.SR
+        vel = e.vel
+        bright = if (e.x3 < 0f) 0f else if (e.x3 > 1f) 1f else e.x3
+        var dec = e.x2
+        if (dec < 0.05f) dec = 0.05f
+        aMul = exp(-1.0 / (dec * Dsp.SRD)).toFloat()
+        var d2 = dec * 0.35f
+        if (d2 < 0.02f) d2 = 0.02f
+        m2 = exp(-1.0 / (d2 * Dsp.SRD)).toFloat()
+        gate = e.n
+        pl = 0.7071f * (1f - 0.8f * e.pan)
+        pr = 0.7071f * (1f + 0.8f * e.pan)
+        ph = 0f
+        ph2 = 0f
+        ph3 = 0f
+        lp = 0f
+        env = 1f
+        e2 = 1f
+        age = 0
+        on = true
+    }
+
+    fun render(hl: FloatArray, hr: FloatArray, st: FloatArray, a: Int, b: Int) {
+        if (!on) return
+        for (i in a until b) {
+            ph += inc
+            if (ph >= 1f) ph -= 1f
+            var s: Float
+            when (ty) {
+                0 -> {
+                    ph2 += inc * 3.93f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    s = Dsp.sinT(ph) + 0.4f * e2 * Dsp.sinT(ph2)
+                }
+                1 -> {
+                    val tri = 4f * abs(ph - 0.5f) - 1f
+                    var c = 0.03f + 0.55f * bright * e2
+                    if (c > 0.6f) c = 0.6f
+                    lp += (tri - lp) * c
+                    s = lp * 1.4f
+                }
+                2 -> {
+                    ph2 += inc * 2.003f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 3.01f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = Dsp.sinT(ph) + 0.35f * e2 * Dsp.sinT(ph2) + 0.12f * e2 * e2 * Dsp.sinT(ph3)
+                }
+                3 -> {
+                    ph2 += inc * 3.5f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    s = Dsp.sinT(ph + (0.25f + 1.3f * bright * e2) * Dsp.sinT(ph2))
+                }
+                else -> {
+                    ph2 += inc * 2f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 3f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = 0.8f * Dsp.sinT(ph) + 0.35f * Dsp.sinT(ph2) + 0.15f * bright * Dsp.sinT(ph3)
+                }
+            }
+            env *= aMul
+            e2 *= m2
+            var g = env
+            if (ty == 4) {
+                if (age < 350) g *= age / 350f
+                if (age >= gate) env *= 0.9985f
+            } else if (age < 110) {
+                g *= age / 110f
+            }
+            age++
+            val y = s * g * vel * 0.2f
+            hl[i] += y * pl
+            hr[i] += y * pr
+            st[i] += y * 0.3f
+            if (env < 0.003f) {
+                on = false
+                break
+            }
+        }
+    }
+}
+
+/** セルの声のプール（空いているものを使い、なければ古いほうから借りる。確保は最初だけ） */
+private class CellPool14 {
+    private val vs = Array(10) { CellV14() }
+    private var round = 0
+
+    fun hit(e: Ev10) {
+        var pick = -1
+        for (k in vs.indices) {
+            if (!vs[k].on) {
+                pick = k
+                break
+            }
+        }
+        if (pick < 0) {
+            pick = round
+            round = (round + 1) % vs.size
+        }
+        vs[pick].hit(e)
+    }
+
+    fun render(hl: FloatArray, hr: FloatArray, st: FloatArray, a: Int, b: Int) {
+        for (v in vs) v.render(hl, hr, st, a, b)
+    }
+}
+
 private class BarRec10(var t: Int, val bar: Int, val barSamples: Double, val bpm: Int, val chg: String)
 
 /**
  * v9 の再生。v8 と同じ構成（小節ごとに演奏データを作ってシンセで鳴らす）で、声の種類と層の設計を増やした版。
  * 効果は最小限：ごく短いルームと、スタブ（まれにベース）にだけ低音を切った短いディレイ。
  */
-private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f)
+private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f)
 
 class Stream10Renderer(
     val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
-    private val v13: Boolean = false
+    private val v13: Boolean = false, private val v14: Boolean = false
 ) : Source {
-    private val plan = Plan10(startSeed, mask, v11, v12, v13)
+    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<Ev10>(512)
@@ -777,6 +910,7 @@ class Stream10Renderer(
     private var pRound = 0
     private val stab = Stab10()
     private val neta = Neta10()
+    private val cells = CellPool14()
 
     /** 層ごとの音の強さ（0〜1）。0=キック 1=ベース 2=和音 3=ネタ 4〜=パーカッション（種類順）。ブロックごとに下がり、鳴ったときに上がる */
     val lv = FloatArray(24)
@@ -1022,6 +1156,7 @@ class Stream10Renderer(
         for (p in percs) p.render(hl, hr, a, b)
         stab.render(hl, hr, st, a, b)
         neta.render(hl, hr, a, b)
+        if (v14) cells.render(hl, hr, st, a, b)
     }
 
     private fun slotOf(e: Ev10): Int = when (e.kind) {
@@ -1029,6 +1164,7 @@ class Stream10Renderer(
         Ev10.BASS -> 1
         Ev10.STAB -> 2
         Ev10.NETA -> 3
+        Ev10.CELL -> if (e.x4 >= 1.5f) 20 else if (e.x4 >= 0.5f) 19 else 18
         else -> if (e.ty in 0..19) 4 + e.ty else 23
     }
 
@@ -1073,6 +1209,7 @@ class Stream10Renderer(
                 Ev10.BASS -> bass.hit(ee)
                 Ev10.STAB -> stab.hit(ee)
                 Ev10.NETA -> neta.hit(ee)
+                Ev10.CELL -> cells.hit(ee)
                 else -> percHit(ee)
             }
         }
@@ -1168,6 +1305,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
     private val percs = Array(8) { Perc10(0x2545F491 + it * 7919) }
     private val stab = Stab10()
     private val neta = Neta10()
+    private val cells = CellPool14()
     private val kb = FloatArray(Dsp.MAXB)
     private val bb = FloatArray(Dsp.MAXB)
     private val hl = FloatArray(Dsp.MAXB)
@@ -1202,6 +1340,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
         for (p in percs) p.render(hl, hr, a, b)
         stab.render(hl, hr, st, a, b)
         neta.render(hl, hr, a, b)
+        cells.render(hl, hr, st, a, b)
     }
 
     fun render(oL: FloatArray, oR: FloatArray, n: Int) {
@@ -1231,6 +1370,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
                 Ev10.BASS -> bass.hit(e)
                 Ev10.STAB -> stab.hit(e)
                 Ev10.NETA -> neta.hit(e)
+                Ev10.CELL -> cells.hit(e)
                 else -> percHit(e)
             }
         }

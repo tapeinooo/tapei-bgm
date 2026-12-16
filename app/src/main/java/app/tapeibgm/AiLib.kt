@@ -130,6 +130,9 @@ object AiLib {
         "bass" -> 'B'
         "stab" -> 'S'
         "perc" -> 'P'
+        "cell" -> 'C'
+        "process" -> 'X'
+        "chordCycle" -> 'H'
         else -> 'G'
     }
 
@@ -138,6 +141,9 @@ object AiLib {
         "bass" -> "ベース"
         "stab" -> "和音"
         "perc" -> "パーカッション"
+        "cell" -> "セル"
+        "process" -> "過程"
+        "chordCycle" -> "和音の輪"
         else -> "セット"
     }
 
@@ -375,6 +381,10 @@ object AiLib {
             'B' -> n in Fl10.bassJa.indices
             'S' -> n in Fl10.stabJa.indices
             'P' -> n in Fl10.kindJa.indices
+            'M' -> n in Cel14.tEn.indices
+            'C' -> n in 0 until Cel14.N
+            'X' -> n in Cel14.pEn.indices
+            'H' -> n in Chord14.RINGS.indices
             else -> false
         }
     }
@@ -400,6 +410,8 @@ object AiLib {
         "kick" -> floatArrayOf(60f, 0f, 0.08f, 0.008f, 0f, 0f)
         "bass" -> floatArrayOf(250f, 60f, 0.08f, 0.06f, 0.5f)
         "stab" -> floatArrayOf(1200f, 0.08f, 0.05f, 0.2f)
+        "cell" -> floatArrayOf(3f)
+        "process" -> floatArrayOf(4f, 8f)
         else -> floatArrayOf(0.6f, 0.7f, 0.7f)
     }
 
@@ -407,6 +419,8 @@ object AiLib {
         "kick" -> floatArrayOf(220f, 6f, 0.55f, 0.09f, 20f, 0.7f)
         "bass" -> floatArrayOf(1300f, 160f, 1.0f, 0.8f, 8f)
         "stab" -> floatArrayOf(4800f, 0.4f, 0.25f, 0.65f)
+        "cell" -> floatArrayOf(16f)
+        "process" -> floatArrayOf(8f, 22f)
         else -> floatArrayOf(1.6f, 1.5f, 1.4f)
     }
 
@@ -415,6 +429,8 @@ object AiLib {
         "kick" -> arrayOf("pitch", "pitchEnd", "decay", "tau", "click", "drive")
         "bass" -> arrayOf("top", "low", "attack", "decay", "length")
         "stab" -> arrayOf("top", "decay", "fade", "q")
+        "cell" -> arrayOf("cycle")
+        "process" -> arrayOf("stepBars", "sectionPhrases")
         else -> arrayOf("decay", "pitch", "tone")
     }
 
@@ -422,6 +438,8 @@ object AiLib {
         "kick" -> floatArrayOf(Fl10.kickF0[b], Fl10.kickF1[b], Fl10.kickDec[b], Fl10.kickTau[b], Fl10.kickClk[b], Fl10.kickDrv[b])
         "bass" -> floatArrayOf(Fl10.bTop[b], Fl10.bLo[b], Fl10.bAd[b], Fl10.bCd[b], Fl10.bLen[b])
         "stab" -> floatArrayOf(Fl10.sTop[b], Fl10.sDec[b], Fl10.sFd[b], Fl10.sQ[b])
+        "cell" -> floatArrayOf(16f)
+        "process" -> floatArrayOf(8f, 14f)
         else -> floatArrayOf(1f, 1f, 1f)
     }
 
@@ -475,11 +493,27 @@ object AiLib {
             if (st.size < 2) return null
             return AiItem(num, type, nm, jn, 0, null, null, null, null, st, born)
         }
+        if (type == "chordCycle") {
+            // v14：和音の輪（根音の半音 0〜11 と質 0〜4 の並び。4〜11 個）
+            val ch = ArrayList<IntArray>()
+            if (steps != null) for (s in steps) {
+                if (s.size < 2) continue
+                val e = intArrayOf(((s[0] % 12) + 12) % 12, s[1].coerceIn(0, 4))
+                val last = if (ch.isEmpty()) null else ch[ch.size - 1]
+                if (last != null && last[0] == e[0] && last[1] == e[1]) continue
+                ch.add(e)
+                if (ch.size >= 11) break
+            }
+            if (ch.size < 4) return null
+            return AiItem(num, type, nm, jn, 0, null, null, null, null, ch, born)
+        }
         val maxBase = when (type) {
             "kick" -> 15
             "bass" -> 15
             "stab" -> 8
             "perc" -> 13
+            "cell" -> 7
+            "process" -> 4
             else -> return null
         }
         val b = base.coerceIn(0, maxBase)
@@ -489,6 +523,33 @@ object AiLib {
         val pp = FloatArray(dp.size) { i ->
             val raw = if (p != null && i < p.size && !p[i].isNaN()) p[i] else dp[i]
             rnd(raw.coerceIn(l[i], h[i]))
+        }
+        if (type == "process") {
+            pp[0] = if (pp[0] < 6f) 4f else 8f
+            pp[1] = Math.round(pp[1]).toFloat()
+            return AiItem(num, type, nm, jn, b, null, null, null, pp, null, born)
+        }
+        if (type == "cell") {
+            // セル：周期は 3・5・6・12・16 のどれか。3〜8 音。音の番号は和音の音の表（0〜5）
+            val cands = intArrayOf(3, 5, 6, 12, 16)
+            var cyc = 16
+            var bd = 99f
+            for (c in cands) {
+                val d = Math.abs(pp[0] - c)
+                if (d < bd) {
+                    bd = d
+                    cyc = c
+                }
+            }
+            pp[0] = cyc.toFloat()
+            if (pat == null) return null
+            val a = IntArray(16) { i -> if (i < cyc && i < pat.size) pat[i].coerceIn(0, 127) else 0 }
+            thin(a, 8)
+            var hits = 0
+            for (x in a) if (x > 0) hits++
+            if (hits < 3) return null
+            val nn = IntArray(16) { i -> if (nt != null && i < nt.size) nt[i].coerceIn(0, 5) else 0 }
+            return AiItem(num, type, nm, jn, b, a, nn, null, pp, null, born)
         }
         var pt: IntArray? = null
         if (pat != null && type != "kick") {
@@ -561,14 +622,34 @@ object AiLib {
             for (i in 0 until minOf(arr.length(), 8)) {
                 if (out.size >= 6) break
                 val j = arr.optJSONObject(i) ?: continue
-                val type = j.optString("type", "").lowercase()
-                if (type != "kick" && type != "bass" && type != "stab" && type != "perc") continue
-                val base = j.optInt("base", j.optInt("kind", 0))
+                val type0 = j.optString("type", "")
+                val type = if (type0.equals("chordCycle", ignoreCase = true)) "chordCycle" else type0.lowercase()
+                if (type != "kick" && type != "bass" && type != "stab" && type != "perc" && type != "cell" && type != "process" && type != "chordCycle") continue
+                if (type == "chordCycle") {
+                    val ca = j.optJSONArray("chords")
+                    val cst = ArrayList<IntArray>()
+                    if (ca != null) for (ci in 0 until minOf(ca.length(), 12)) {
+                        val co = ca.optJSONObject(ci) ?: continue
+                        var qi = Chord14.SUF.indexOf(co.optString("quality", "m7"))
+                        if (qi < 0) qi = co.optInt("quality", 0)
+                        cst.add(intArrayOf(co.optInt("root", 0), qi))
+                    }
+                    val cx = build(0, type, j.optString("name", ""), j.optString("ja", ""), 0, null, null, null, null, cst, now) ?: continue
+                    out.add(cx)
+                    continue
+                }
+                var base = j.optInt("base", j.optInt("kind", 0))
+                if (type == "cell") base = j.optInt("timbre", base)
+                if (type == "process") {
+                    val pi = Cel14.pEn.indexOfFirst { it.equals(j.optString("process", ""), ignoreCase = true) || it.replace("/", "").equals(j.optString("process", ""), ignoreCase = true) }
+                    base = if (pi >= 0) pi else j.optInt("process", base)
+                }
                 var pat = rawInts(j.optJSONArray("steps"))
                 val e = j.optJSONObject("euclid")
                 if (pat == null && e != null && type == "perc") pat = euclid(e.optInt("k", 3), e.optInt("n", 16), e.optInt("rot", 0), 82)
                 val x = build(
-                    0, type, j.optString("name", ""), j.optString("ja", ""), base, pat, rawInts(j.optJSONArray("notes")),
+                    0, type, j.optString("name", ""), j.optString("ja", ""), base, pat,
+                    rawInts(j.optJSONArray(if (type == "cell") "degrees" else "notes")),
                     rawInts(j.optJSONArray("chord")), pv(j, paramNames(type)), null, now
                 ) ?: continue
                 val gname = j.optString("group", "").trim().take(8)

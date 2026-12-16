@@ -167,7 +167,7 @@ object AiDj {
     @Volatile private var lastAb = 0L
 
     // ---- v13：60 分のセット案（アーク） ----
-    private class Wp(val minute: Int, val mood: Int, val flavour: Int, val energy: Float, val bpm: Float, val label: String)
+    private class Wp(val minute: Int, val mood: Int, val flavour: Int, val energy: Float, val bpm: Float, val label: String, val proc: Int = -1, val secLen: Int = -1)
 
     /** ホームの STATUS に出す 1 行（例「SET 23/60 MIN · RISING」） */
     val arcLine = MutableStateFlow("")
@@ -194,10 +194,14 @@ object AiDj {
             val en = w.optDouble("energy", 0.5).toFloat()
             val bp = w.optDouble("bpm", -1.0).toFloat()
             val lb = w.optString("label", "").uppercase().filter { (it in 'A'..'Z') || it == ' ' }.trim().take(8)
+            // v14：過程の種類と区間の長さ（フレーズ）。知らない名前・範囲外は「おまかせ」
+            val pn = w.optString("process", "")
+            val pi = Cel14.pEn.indexOfFirst { it.equals(pn, ignoreCase = true) || it.replace("/", "").equals(pn, ignoreCase = true) }
+            val sl = w.optInt("sectionPhrases", -1)
             out.add(
                 Wp(
                     w.optInt("minute", 0).coerceIn(0, 60), mi, fi, if (en.isNaN()) 0.5f else en.coerceIn(0f, 1f),
-                    if (bp.isNaN() || bp <= 0f) -1f else bp.coerceIn(116f, 129f), lb
+                    if (bp.isNaN() || bp <= 0f) -1f else bp.coerceIn(116f, 129f), lb, pi, if (sl in 8..22) sl else -1
                 )
             )
         }
@@ -273,6 +277,8 @@ object AiDj {
             d.rm = w.mood
             if (w.bpm > 0f) d.bpm = w.bpm
             d.dens = if (w.energy < 0.35f) 0 else if (w.energy < 0.7f) 1 else 2
+            d.pt = w.proc
+            d.sl = w.secLen
             r.queue(d)
         }
         var label = w.label
@@ -415,6 +421,7 @@ object AiDj {
     private const val ARC_INSTR =
         "Plan a 60-minute set arc for a calm minimal techno BGM generator (no melodies). Reply with ONLY one JSON object: " +
             "{\"name\":\"<=12 chars Japanese\",\"waypoints\":[{\"minute\":0-60,\"mood\":\"focus|groove|chill|deep\",\"flavour\":\"<flavour id>\",\"energy\":0.0-1.0,\"bpm\":116-129,\"label\":\"RISING|PEAK|EASING|DEEP|STEADY|CALM\"}]}. " +
+            "Each waypoint may also set the minimal-music process of the next section: \"process\":\"phase|build|addsub|interlock|augment\" and \"sectionPhrases\":8-22 (one phrase is 8 bars; omit to leave it to the DJ). " +
             "Use 4 to 8 waypoints sorted by minute, the first at minute 0. Respect the listener's taste, especially for the current context (time of day, weekday or weekend). " +
             "Change energy gradually and keep bpm steps small (at most 3 per step). No other text."
 
@@ -582,6 +589,10 @@ object AiDj {
         for (i in Fl10.bassJa.indices) a.put("B$i " + Fl10.bassEn[i] + " / " + Fl10.bassJa[i])
         for (i in Fl10.stabJa.indices) a.put("S$i " + Fl10.stabEn[i] + " / " + Fl10.stabJa[i])
         for (i in Fl10.kindJa.indices) a.put("P$i " + Fl10.kindEn[i] + " / " + Fl10.kindJa[i])
+        for (i in Cel14.tEn.indices) a.put("M$i " + Cel14.tEn[i] + " / " + Cel14.tJa[i] + " (cell timbre)")
+        for (i in 0 until Cel14.N) a.put("C$i " + Cel14.dEn[i] + " / " + Cel14.dJa[i] + " (cell pattern)")
+        for (i in Cel14.pEn.indices) a.put("X$i " + Cel14.pEn[i] + " / " + Cel14.pJa[i] + " (process)")
+        for (i in Chord14.RINGS.indices) a.put("H$i " + Chord14.ringEn[i] + " / " + Chord14.ringJa[i] + " (chord cycle)")
         for (x in AiLib.designs()) a.put(x.key + " " + x.name + " / " + x.ja + " (AI made, base " + x.base + ")")
         return a
     }
@@ -640,6 +651,16 @@ object AiDj {
             "P$i " + Fl10.kindEn[i] + " maxHits=" + AiLib.maxHitsOf(i) + " patterns=" + Catalog10.percPatterns(i).take(3).joinToString(",")
         )
         cat.put("percussion", ps)
+        val cs = JSONArray()
+        for (i in Cel14.tEn.indices) cs.put("timbre $i " + Cel14.tEn[i])
+        for (i in 0 until Cel14.N) cs.put("C$i " + Cel14.dEn[i] + " cycle=" + Cel14.design(i).cyc + " hits=" + Cel14.design(i).n)
+        cat.put("cells", cs)
+        val prs = JSONArray()
+        for (i in Cel14.pEn.indices) prs.put(i.toString() + " " + Cel14.pEn[i])
+        cat.put("processes", prs)
+        val rgs = JSONArray()
+        for (i in Chord14.RINGS.indices) rgs.put("H$i " + Chord14.ringEn[i] + " chords=" + (Chord14.RINGS[i].size / 2))
+        cat.put("chordCycles", rgs)
         cat.put("patternChars", "16 steps: x=hit(82) X=accent(112) g=ghost(46) .=rest")
         o.put("catalogue", cat)
         val fl = JSONArray()
@@ -674,7 +695,10 @@ object AiDj {
             "percussion {\"type\":\"perc\",\"name\":\"<=12 ASCII capitals\",\"ja\":\"<=12 chars Japanese name\",\"kind\":0-13,\"steps\":[16 velocities 0-127] OR \"euclid\":{\"k\":1-9,\"n\":8|16,\"rot\":0-15},\"decay\":0.6-1.6,\"pitch\":0.7-1.5,\"tone\":0.7-1.4}; " +
             "bass {\"type\":\"bass\",\"name\",\"ja\",\"base\":0-15,\"steps\":[16 velocities 0-127],\"notes\":[16 semitone offsets, each only 0, 7, 10 or 12],\"top\":250-1300,\"low\":60-160,\"attack\":0.08-1.0,\"decay\":0.06-0.8,\"length\":0.5-8}; " +
             "stab {\"type\":\"stab\",\"name\",\"ja\",\"base\":0-8,\"steps\":[16 velocities 0-127, 1-8 hits],\"chord\":[semitones above the root, minor 7 / 9 / 11 or sus: from 0,2,3,5,7,10,12,14,15,17,19; 3-6 notes starting at 0],\"top\":1200-4800,\"decay\":0.08-0.4,\"fade\":0.05-0.25,\"q\":0.2-0.65}; " +
-            "kick {\"type\":\"kick\",\"name\",\"ja\",\"base\":0-15,\"pitch\":60-220,\"pitchEnd\":0-6,\"decay\":0.08-0.55,\"tau\":0.008-0.09,\"click\":0-20,\"drive\":0-0.7}. " +
+            "kick {\"type\":\"kick\",\"name\",\"ja\",\"base\":0-15,\"pitch\":60-220,\"pitchEnd\":0-6,\"decay\":0.08-0.55,\"tau\":0.008-0.09,\"click\":0-20,\"drive\":0-0.7}; " +
+            "cell (a short pattern figure that repeats exactly and cannot be sung, soft and low-to-mid; never a tune) {\"type\":\"cell\",\"name\",\"ja\",\"timbre\":0-7 (0 marimba,1 muted pluck,2 felt piano,3 soft bell,4 soft organ,5 clap,6 conga,7 wood),\"cycle\":3|5|6|12|16,\"steps\":[16 velocities 0-127, 3-8 hits, only the first cycle steps count],\"degrees\":[16 integers 0-5, small moves: which of the six notes of the current chord, 0=root]}; " +
+            "process {\"type\":\"process\",\"name\",\"ja\",\"process\":\"phase|build|addsub|interlock|augment\",\"stepBars\":4|8,\"sectionPhrases\":8-22}; " +
+            "chordCycle {\"type\":\"chordCycle\",\"name\",\"ja\",\"chords\":[4-11 of {\"root\":0-11 semitones above the key,\"quality\":\"m7|maj7|7sus|7|m6\"}], neighbouring chords should share common tones}. " +
             "Optional setIdea: {\"name\",\"ja\",\"steps\":[{\"flavour\":\"<flavourIds>\",\"mood\":\"focus|groove|chill|deep\",\"minutes\":3-12}]} with 2-6 steps, about 20-30 minutes in total. " +
             "You may make two close variants of one idea for an A/B audition: give both items the same short \"group\" string and \"variant\":\"A\" or \"B\" (at most 2 pairs per reply); the better-liked one is kept. " +
             "Sparse, groovy patterns are better than busy ones: at most 3 hits for rim/snap/bell/tick, 4 for clap/metal, 6 for tom/conga/hand/wood, 9 otherwise. " +

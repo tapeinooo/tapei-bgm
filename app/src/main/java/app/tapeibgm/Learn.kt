@@ -11,12 +11,15 @@ object Names10 {
     fun en(key: String): String {
         if (key.length < 2) return key
         val n = key.substring(1).toIntOrNull() ?: -1
-        if (n >= AiLib.BASE && "KBSP".indexOf(key[0]) >= 0) {
+        if (n >= AiLib.BASE && "KBSPCXH".indexOf(key[0]) >= 0) {
             val nm = AiLib.nameEn(n) ?: "AI MADE"
             return when (key[0]) {
                 'K' -> "KICK $nm"
                 'B' -> "BASS $nm"
                 'S' -> "STAB $nm"
+                'C' -> "CELL $nm"
+                'X' -> "PROCESS $nm"
+                'H' -> "CHORDS $nm"
                 else -> nm
             } + " (AI)"
         }
@@ -25,6 +28,10 @@ object Names10 {
             'B' -> "BASS " + (Fl10.bassEn.getOrNull(n) ?: "?")
             'S' -> "STAB " + (Fl10.stabEn.getOrNull(n) ?: "?")
             'P' -> Fl10.kindEn.getOrNull(n) ?: "?"
+            'M' -> "CELL " + (Cel14.tEn.getOrNull(n) ?: "?")
+            'C' -> "CELL " + (Cel14.dEn.getOrNull(n) ?: "?")
+            'X' -> "PROCESS " + (Cel14.pEn.getOrNull(n) ?: "?")
+            'H' -> "CHORDS " + (Chord14.ringEn.getOrNull(n) ?: "?")
             'N' -> "FX " + (Fl10.netaEn.getOrNull(n) ?: "?")
             'U' -> "PULSE"
             'R' -> "MOOD " + (Req10.en.getOrNull(n) ?: "?")
@@ -47,12 +54,15 @@ object Names10 {
     fun ja(key: String): String {
         if (key.length < 2) return key
         val n = key.substring(1).toIntOrNull() ?: -1
-        if (n >= AiLib.BASE && "KBSP".indexOf(key[0]) >= 0) {
+        if (n >= AiLib.BASE && "KBSPCXH".indexOf(key[0]) >= 0) {
             val nm = AiLib.nameJa(n) ?: "AIの音"
             return when (key[0]) {
                 'K' -> "キック「$nm」"
                 'B' -> "ベース「$nm」"
                 'S' -> "和音「$nm」"
+                'C' -> "セル「$nm」"
+                'X' -> "過程「$nm」"
+                'H' -> "和音の輪「$nm」"
                 else -> nm
             } + "（AI）"
         }
@@ -61,6 +71,10 @@ object Names10 {
             'B' -> "ベース「" + (Fl10.bassJa.getOrNull(n) ?: "?") + "」"
             'S' -> "和音「" + (Fl10.stabJa.getOrNull(n) ?: "?") + "」"
             'P' -> Fl10.kindJa.getOrNull(n) ?: "?"
+            'M' -> "セルの音色「" + (Cel14.tJa.getOrNull(n) ?: "?") + "」"
+            'C' -> "セル「" + (Cel14.dJa.getOrNull(n) ?: "?") + "」"
+            'X' -> "過程「" + (Cel14.pJa.getOrNull(n) ?: "?") + "」"
+            'H' -> "和音の輪「" + (Chord14.ringJa.getOrNull(n) ?: "?") + "」"
             'N' -> "ネタ「" + (Fl10.netaJa.getOrNull(n) ?: "?") + "」"
             'U' -> "パルス"
             'R' -> "リクエスト「" + (Req10.names.getOrNull(n) ?: "?") + "」"
@@ -635,7 +649,7 @@ object Learn {
         val sc = scores()
         val out = ArrayList<PoolItem>()
         for ((k, v) in sc) {
-            if (k.length < 2 || "KBSPNU".indexOf(k[0]) < 0) continue
+            if (k.length < 2 || "KBSPNUMC".indexOf(k[0]) < 0) continue
             if (kotlin.math.abs(v) < 0.1f) continue
             var l = 0
             var d = 0
