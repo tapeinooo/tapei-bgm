@@ -119,9 +119,6 @@ private class Bass10 {
     private var low = 0f
     private var band = 0f
 
-    /** 横取りの目安（いまの大きさ） */
-    fun level(): Float = if (!on) 0f else env * vel
-
     fun hit(e: Ev10) {
         ty = e.ty
         inc = e.x1 / Dsp.SR
@@ -920,6 +917,9 @@ private class V15Voice(seed: Int) {
         ns = ns xor (ns shl 5)
         return ns / 2147483648f
     }
+
+    /** 横取りの目安（いまの大きさ） */
+    fun level(): Float = if (!on) 0f else env * vel
 
     fun hit(e: Ev10) {
         ty = e.ty
