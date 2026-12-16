@@ -119,6 +119,9 @@ private class Bass10 {
     private var low = 0f
     private var band = 0f
 
+    /** 横取りの目安（いまの大きさ） */
+    fun level(): Float = if (!on) 0f else env * vel
+
     fun hit(e: Ev10) {
         ty = e.ty
         inc = e.x1 / Dsp.SR
@@ -939,7 +942,7 @@ private class V15Voice(seed: Int) {
             12 -> 0.5f
             else -> 0.003f
         }
-        if (a < 0.002f) a = 0.002f
+        if (a < 0.004f) a = 0.004f
         att = (a * Dsp.SR).toInt()
         gate = e.n
         pl = 0.7071f * (1f - 0.8f * e.pan)
@@ -970,8 +973,8 @@ private class V15Voice(seed: Int) {
                     val vd = if (age > 11000) 1f else age / 11000f
                     ph += inc * 0.004f * vd * Dsp.sinT(vib)
                     s = Dsp.sinT(ph) + 0.12f * Dsp.sinT(ph * 2f)
-                    lp += (noise() - lp) * 0.2f
-                    s += lp * (0.10f + 0.12f * bright) * (if (age < att) 1.5f else 1f)
+                    lp += (noise() - lp) * 0.06f
+                    s += lp * (0.03f + 0.04f * bright)
                 }
                 1 -> {
                     ph2 += inc * 3.5f
@@ -1040,7 +1043,8 @@ private class V15Voice(seed: Int) {
                     s = lp * (0.85f + 0.15f * Dsp.sinT(trem)) * 1.6f
                 }
                 11 -> {
-                    s = Dsp.sinT(ph) * e2 + 0.3f * noise() * e2
+                    lp += (noise() - lp) * 0.25f
+                    s = Dsp.sinT(ph) * e2 + 0.12f * lp * e2
                 }
                 12 -> {
                     ph2 += inc * 2f
@@ -1063,8 +1067,8 @@ private class V15Voice(seed: Int) {
                 g = if (age >= gate) env else 1f
                 if (age < gate) env = 1f
                 if (age < att) g *= age / att.toFloat()
-            } else if (age < 80) {
-                g *= age / 80f
+            } else if (age < att) {
+                g *= age / att.toFloat()
             }
             age++
             val y = s * g * vel * 0.2f
@@ -1081,8 +1085,7 @@ private class V15Voice(seed: Int) {
 
 /** v15 の声のプール（空いているものを使い、なければ古いほうから借りる。確保は最初だけ） */
 private class Pool15 {
-    private val vs = Array(20) { V15Voice(0x2F6E2B1 + it * 7919) }
-    private var round = 0
+    private val vs = Array(32) { V15Voice(0x2F6E2B1 + it * 7919) }
 
     fun hit(e: Ev10) {
         var pick = -1
@@ -1093,8 +1096,15 @@ private class Pool15 {
             }
         }
         if (pick < 0) {
-            pick = round
-            round = (round + 1) % vs.size
+            // 空きがないときは、いちばん小さく鳴っている声を借りる（大きい音を急に切ってプチッと鳴らないように）
+            var lo = Float.MAX_VALUE
+            for (k in vs.indices) {
+                val l = vs[k].level()
+                if (l < lo) {
+                    lo = l
+                    pick = k
+                }
+            }
         }
         vs[pick].hit(e)
     }
