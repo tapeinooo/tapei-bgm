@@ -38,7 +38,7 @@ internal fun typeOrd10(k: String): Int = when (k.firstOrNull()) {
     'K' -> 0
     'B' -> 1
     'S' -> 2
-    'M', 'C', 'X', 'H' -> 4
+    'M', 'C', 'X', 'H', 'L', 'Y', 'Z' -> 4
     else -> 3
 }
 

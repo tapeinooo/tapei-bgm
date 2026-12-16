@@ -11,7 +11,7 @@ object Names10 {
     fun en(key: String): String {
         if (key.length < 2) return key
         val n = key.substring(1).toIntOrNull() ?: -1
-        if (n >= AiLib.BASE && "KBSPCXH".indexOf(key[0]) >= 0) {
+        if (n >= AiLib.BASE && "KBSPCXHLYO".indexOf(key[0]) >= 0) {
             val nm = AiLib.nameEn(n) ?: "AI MADE"
             return when (key[0]) {
                 'K' -> "KICK $nm"
@@ -20,6 +20,9 @@ object Names10 {
                 'C' -> "CELL $nm"
                 'X' -> "PROCESS $nm"
                 'H' -> "CHORDS $nm"
+                'L' -> "LOOP $nm"
+                'Y' -> "MELODY $nm"
+                'O' -> "MODULES $nm"
                 else -> nm
             } + " (AI)"
         }
@@ -32,6 +35,9 @@ object Names10 {
             'C' -> "CELL " + (Cel14.dEn.getOrNull(n) ?: "?")
             'X' -> "PROCESS " + (Cel14.pEn.getOrNull(n) ?: "?")
             'H' -> "CHORDS " + (Chord14.ringEn.getOrNull(n) ?: "?")
+            'L' -> "LOOP " + (Loop15.en.getOrNull(n) ?: "?")
+            'Y' -> "MELODY " + (arrayOf("FLUTE", "FM BELL", "ORGAN", "SAW LEAD").getOrNull(n) ?: "?")
+            'Z' -> "RECIPE " + (Rec15.en.getOrNull(n) ?: "?")
             'N' -> "FX " + (Fl10.netaEn.getOrNull(n) ?: "?")
             'U' -> "PULSE"
             'R' -> "MOOD " + (Req10.en.getOrNull(n) ?: "?")
@@ -54,7 +60,7 @@ object Names10 {
     fun ja(key: String): String {
         if (key.length < 2) return key
         val n = key.substring(1).toIntOrNull() ?: -1
-        if (n >= AiLib.BASE && "KBSPCXH".indexOf(key[0]) >= 0) {
+        if (n >= AiLib.BASE && "KBSPCXHLYO".indexOf(key[0]) >= 0) {
             val nm = AiLib.nameJa(n) ?: "AIの音"
             return when (key[0]) {
                 'K' -> "キック「$nm」"
@@ -63,6 +69,9 @@ object Names10 {
                 'C' -> "セル「$nm」"
                 'X' -> "過程「$nm」"
                 'H' -> "和音の輪「$nm」"
+                'L' -> "和音ループ「$nm」"
+                'Y' -> "主旋律「$nm」"
+                'O' -> "モジュール集「$nm」"
                 else -> nm
             } + "（AI）"
         }
@@ -75,6 +84,9 @@ object Names10 {
             'C' -> "セル「" + (Cel14.dJa.getOrNull(n) ?: "?") + "」"
             'X' -> "過程「" + (Cel14.pJa.getOrNull(n) ?: "?") + "」"
             'H' -> "和音の輪「" + (Chord14.ringJa.getOrNull(n) ?: "?") + "」"
+            'L' -> "和音ループ「" + (Loop15.ja.getOrNull(n) ?: "?") + "」"
+            'Y' -> "主旋律「" + (arrayOf("フルート", "FMベル", "オルガン", "ソーのリード").getOrNull(n) ?: "?") + "」"
+            'Z' -> "レシピ「" + (Rec15.ja.getOrNull(n) ?: "?") + "」"
             'N' -> "ネタ「" + (Fl10.netaJa.getOrNull(n) ?: "?") + "」"
             'U' -> "パルス"
             'R' -> "リクエスト「" + (Req10.names.getOrNull(n) ?: "?") + "」"

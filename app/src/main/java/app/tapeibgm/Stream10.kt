@@ -294,6 +294,9 @@ class Dir10(var ph: Int, val kind: String) {
     /** v14：次の区間の過程（0〜4。-1=おまかせ）と区間の長さ（フレーズ。-1=おまかせ） */
     var pt = -1
     var sl = -1
+    /** v15：レシピの強制（-1=おまかせ）と、設定の写し（kind "m"：nz=主旋律 0/1・req=場面の長さ 0〜2・rc=レシピの使う印のビット） */
+    var rp = -1
+    var rc = -1
 
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -311,7 +314,11 @@ class Dir10(var ph: Int, val kind: String) {
             o.put("rq", req)
             if (auto) o.put("a", 1)
         }
-        if (kind == "z" || kind == "x" || kind == "a") o.put("nz", nz)
+        if (kind == "z" || kind == "x" || kind == "a" || kind == "m") o.put("nz", nz)
+        if (kind == "m") {
+            o.put("rq", req)
+            o.put("rc", rc)
+        }
         if (kind == "a") {
             o.put("ty", ev)
             if (req > 0) o.put("g", req)
@@ -344,6 +351,7 @@ class Dir10(var ph: Int, val kind: String) {
             if (dens >= 0) o.put("d", dens)
             if (pt >= 0) o.put("pt", pt)
             if (sl > 0) o.put("sl", sl)
+            if (rp >= 0) o.put("rp", rp)
         }
         return o
     }
@@ -401,6 +409,8 @@ class Dir10(var ph: Int, val kind: String) {
             d.rm = o.optInt("rm", -1)
             d.pt = o.optInt("pt", -1)
             d.sl = o.optInt("sl", -1)
+            d.rp = o.optInt("rp", -1)
+            d.rc = o.optInt("rc", -1)
             if (o.has("g")) d.req = o.optInt("g", 0)
             val lj = o.optJSONObject("la")
             if (lj != null) {
@@ -441,6 +451,9 @@ class Ev10(
 
         /** v14：セル（音程のある、やわらかい短い音。ty=音色 0〜4、x1=周波数、x2=減衰（秒）、x3=明るさ、x4=声の番号、n=ゲートの長さ） */
         const val CELL = 5
+
+        /** v15：レシピの声（主旋律・パルス・声 1〜3）。ty=音色 0〜13、x1=周波数、x2=減衰（または余韻）の秒、x3=明るさ、x4=立ち上がり（秒。0=音色ごと）、x5=層の番号（18〜22）、n=ゲートの長さ */
+        const val V15 = 6
     }
 }
 
@@ -453,7 +466,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false, val v14: Boolean = false) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false, val v14: Boolean = false, val v15: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -532,7 +545,13 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     private val stabHist = IntArray(2) { -1 }
 
     var tex = 0
-    var swing = 0.06f
+    private var swingBase0 = 0.06f
+    var swingAdd15 = 0f
+    var swing: Float
+        get() = swingBase0 + swingAdd15
+        set(v) {
+            swingBase0 = v
+        }
     private var swBias = 0f
     val dBeats = 0.75f
     var chg = ""
@@ -588,6 +607,23 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     private val cellHist = IntArray(2) { -1 }
     private val procHist = IntArray(2) { -1 }
     private val timbHist = IntArray(2) { -1 }
+
+    // ---- v15：レシピ・和音ループ・主旋律 ----
+    /** いまの場面の v15 の状態（v14 の sec と同じ区間） */
+    @Volatile var sec15: Sec15? = null
+    var melodyOn15 = true
+    var sceneLen15 = 1
+    var recMask15 = 0xFFF
+    private var dirRec15 = -1
+    private val recHist = IntArray(2) { -1 }
+    private val loopHist = IntArray(2) { -1 }
+    private val melHist = IntArray(2) { -1 }
+    private val aiL = ArrayList<AiRef>()
+    private val aiY = ArrayList<AiRef>()
+    private val aiO = ArrayList<AiRef>()
+    private var loopNum15 = -1
+    @Volatile var laneKey15 = -1
+    val laneSteps15 = Array(5) { IntArray(16) }
 
     /** キャラクターの反応用：0=なし 1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え。bar はそのときの小節 */
     @Volatile var aiEvent = 0
@@ -746,6 +782,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                     }
                 }
             }
+            "m" -> if (v15) {
+                melodyOn15 = d.nz != 0
+                sceneLen15 = d.req.coerceIn(0, 2)
+                if (d.rc >= 0) recMask15 = d.rc and 0xFFF
+                if (recMask15 == 0) recMask15 = 0xFFF
+            }
             "s" -> sleepFr = d.fr
             "a" -> if (v13) registerAi(d.nz, d.ev, d.req, d.item)
             "i" -> if (v13) {
@@ -802,6 +844,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 if (v14) {
                     if (d.pt in 0..4) dirProc = d.pt
                     if (d.sl in 8..22) dirSecLen = d.sl
+                    if (v15 && d.rp in 0 until Rec15.N && ((recMask15 shr d.rp) and 1) == 1) dirRec15 = d.rp
                 }
                 if (v11) {
                     val la = d.la
@@ -843,6 +886,9 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             'C' -> if (v14) aiC else return
             'X' -> if (v14) aiX else return
             'H' -> if (v14) aiH else return
+            'L' -> if (v15) aiL else return
+            'Y' -> if (v15) aiY else return
+            'O' -> if (v15) aiO else return
             else -> return
         }
         aiNums.add(num)
@@ -920,6 +966,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             if (sc.cellNum >= 0) out.add(sc.cellNum)
             if (sc.procNum >= 0) out.add(sc.procNum)
             if (ringNum >= 0) out.add(ringNum)
+        }
+        val s15 = sec15
+        if (v15 && s15 != null) {
+            if (loopNum15 >= 0) out.add(loopNum15)
+            if (s15.melNum >= 0 && s15.melOn) out.add(s15.melNum)
+            if (s15.modNum >= 0 && s15.rec == 5) out.add(s15.modNum)
         }
         return out
     }
@@ -2104,12 +2156,24 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     /** ホームの STATUS に出す短い英語（例「PHASE 5/16 · Am7」） */
     fun status14(b: Int): String {
         val s = sec ?: return ""
+        val s15 = sec15
+        if (v15 && s15 != null) {
+            val nx = Chord14.name(s.pcAt(b + s.loopBars), s.qAt(b + s.loopBars))
+            val cur = Chord14.name(s.pcAt(b), s.qAt(b))
+            val pg = s15.prog(b)
+            val tail = if (s15.rec == 9) s.procText(b) else pg
+            return Rec15.label(s15.rec) + " · " + cur + " > " + nx + (if (tail.isNotEmpty()) " · $tail" else "")
+        }
         return s.procText(b) + " · " + Chord14.name(s.pcAt(b), s.qAt(b))
     }
 
     /** 次の過程の一歩までの小節数（NEXT CHANGE の表示用。0〜stepBars-1） */
     fun barsToStep14(b: Int): Int {
         val s = sec ?: return 0
+        if (v15) {
+            val rr = (b - s.startBar) % 4
+            return if (rr < 0) 0 else 3 - rr
+        }
         val r = (b - s.startBar) % s.stepBars
         return if (r < 0) 0 else s.stepBars - 1 - r
     }
@@ -2185,9 +2249,13 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         val mood = if (effMode in 1..5) effMode else 1
         val s = Sec14()
         s.startBar = bar0
+        // v15：レシピ（乱数は別。v14 までの引き方は変えない）
+        val r15 = Random(StreamGen.mix(seed xor 0x15A1L, phrase))
+        val dsl15 = dirSecLen
+        val rec15 = if (v15) pickRecipe15(r15, mood) else 0
 
         // 和声：輪の次の和音（振り子のときは、その次との行き来）
-        if (!first) advanceHarmony14(rr)
+        if (!first && !v15) advanceHarmony14(rr)
         val nr = ring.size / 2
         val a = ringPos % nr
         val bi = (a + 1) % nr
@@ -2196,6 +2264,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         s.pcB = (homeTonic + ring[2 * bi]) % 12
         s.qB = ring[2 * bi + 1]
         s.pend = rr.nextFloat() < (if (mood == 4) 0.45f else if (mood == 1) 0.15f else 0.3f)
+        if (v15) harmony15(s, r15, rec15, first)
         retonic14(s.pcA)
 
         // 音色とセル
@@ -2341,7 +2410,231 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 s.layerRev = mood == 5
             }
         }
+        if (v15) finish15(s, bar0, r15, mood, rec15, dsl15)
         sec = s
+    }
+
+    // ---- v15：レシピ・和音ループ・場面の長さ ----
+    private fun pickRecipe15(r: Random, mood: Int): Int {
+        val tab = Rec15.tab(mood)
+        for (i in tab.indices) if (((recMask15 shr i) and 1) == 0) tab[i] = 0f
+        val forced = dirRec15
+        dirRec15 = -1
+        if (forced in 0 until Rec15.N && ((recMask15 shr forced) and 1) == 1) {
+            pushHist(recHist, forced)
+            lastUsed["Z$forced"] = phrase
+            return forced
+        }
+        var sum = 0f
+        for (x in tab) sum += x
+        if (sum <= 0f) tab[9] = 1f
+        val d = pickAvoid(r, applyBias(r, tab, "Z"), recHist)
+        pushHist(recHist, d)
+        val k = if (d in 0 until Rec15.N) d else 9
+        lastUsed["Z$k"] = phrase
+        return k
+    }
+
+    /** Glass 風の和音ループ（2〜4 和音を 1〜2 小節ごと。レシピによっては輪・2 つの調）。4/8 小節サイクルの終わりに「ループ・ブレーカー」を入れることがある */
+    private fun harmony15(s: Sec14, r: Random, rec: Int, first: Boolean) {
+        if (!first && r.nextFloat() < 0.3f) moveHome14(r)
+        val kind = Loop15.kind[rec]
+        var pcs: IntArray
+        var qs: IntArray
+        var bars = 1
+        loopNum15 = -1
+        if (kind == 1) {
+            pickRing14(r)
+            val n = ring.size / 2
+            val rot = r.nextInt(n)
+            pcs = IntArray(n) { (homeTonic + ring[2 * ((it + rot) % n)]) % 12 }
+            qs = IntArray(n) { ring[2 * ((it + rot) % n) + 1].coerceIn(0, 4) }
+            bars = 4
+        } else if (kind == 2) {
+            val a = Loop15.TWO[r.nextInt(Loop15.TWO.size)]
+            val sh = if (r.nextBoolean()) 0 else 7
+            pcs = IntArray(2) { (homeTonic + sh * it + a[2 * it]) % 12 }
+            qs = IntArray(2) { a[2 * it + 1] }
+            bars = 8
+        } else {
+            val nb = Loop15.N
+            val tab = FloatArray(nb) { 1f }
+            if (kind == 3) for (i in 0 until nb) if (i < 5 || i > 8) tab[i] = 0f
+            if (rec == 6) for (i in 0 until nb) if (i != 4 && i != 9 && i != 2 && i != 3) tab[i] = 0f
+            val d0 = abOverride(pickAvoid(r, applyBias(r, withAi(tab, aiL), "L", aiL), loopHist), aiL, nb)
+            pushHist(loopHist, d0)
+            val ref = aiPick(aiL, d0, nb)
+            val ai = if (ref != null) aiData[ref.num] else null
+            val st = if (ai != null) ai.steps else null
+            var arr: IntArray? = null
+            if (ref != null && ai != null && st != null && st.size >= 2) {
+                val a = IntArray(minOf(st.size, 4) * 2)
+                for (i in 0 until a.size / 2) {
+                    a[2 * i] = ((st[i][0] % 12) + 12) % 12
+                    a[2 * i + 1] = st[i][1].coerceIn(0, 4)
+                }
+                arr = a
+                loopNum15 = ref.num
+                lastUsed["L" + ref.num] = phrase
+                logUse(ai)
+            } else {
+                val di = if (d0 in 0 until nb) d0 else 0
+                arr = Loop15.L[di]
+                lastUsed["L$di"] = phrase
+            }
+            val a = arr ?: Loop15.L[0]
+            val n = a.size / 2
+            pcs = IntArray(n) { (homeTonic + a[2 * it]) % 12 }
+            qs = IntArray(n) { a[2 * it + 1].coerceIn(0, 4) }
+            bars = if (kind == 3) (if (rec == 2) 8 else 4) else (if (r.nextInt(3) == 0) 2 else 1)
+        }
+        s.loopPc = pcs
+        s.loopQ = qs
+        s.loopBars = bars
+        s.brkEvery = 0
+        if (kind == 0 && pcs.size >= 3 && r.nextFloat() < 0.35f) {
+            val be = if (bars * pcs.size <= 4) 8 else 16
+            val bk = Loop15.BRK[r.nextInt(Loop15.BRK.size)]
+            s.brkEvery = be
+            s.brkPc = (homeTonic + bk[0]) % 12
+            s.brkQ = bk[1]
+        }
+        s.pcA = pcs[0]
+        s.qA = qs[0]
+        s.pcB = s.pcA
+        s.qB = s.qA
+        s.pend = false
+    }
+
+    /** 場面の長さ・レシピの状態・ドラムの感じ・テンポの移りを決める（乱数は r だけ） */
+    private fun finish15(s: Sec14, bar0: Int, r: Random, mood: Int, rec: Int, dsl: Int) {
+        val lo = intArrayOf(24, 48, 96)[sceneLen15.coerceIn(0, 2)]
+        val hi = intArrayOf(40, 72, 120)[sceneLen15.coerceIn(0, 2)]
+        var len = lo + 8 * r.nextInt((hi - lo) / 8 + 1)
+        len = when (mood) {
+            1 -> len * 5 / 4
+            2 -> len * 4 / 5
+            5 -> len * 11 / 10
+            else -> len
+        }
+        if (dsl in 8..22) len = dsl * 8
+        len = ((len + 4) / 8) * 8
+        if (len < 24) len = 24
+        if (len > 176) len = 176
+        s.endBar = bar0 + len
+        if (s.total < 512) s.total = 512
+        // 選んだ素材の印（レシピ 9 以外はセルと過程を使わない）
+        if (rec != 9) {
+            s.cellNum = -1
+            s.procNum = -1
+        }
+        // 主旋律の音色（好みが効く。AI のも）
+        val mt = floatArrayOf(0.35f, 0.2f, 0.25f, 0.2f)
+        if (mood == 5) mt[2] += 0.3f
+        val nb = mt.size
+        val md = abOverride(pickAvoid(r, applyBias(r, withAi(mt, aiY), "Y", aiY), melHist), aiY, nb)
+        pushHist(melHist, md)
+        val mref = aiPick(aiY, md, nb)
+        val mai = if (mref != null) aiData[mref.num] else null
+        var melTy = if (md in 0 until nb) md else 0
+        if (mref != null && mai != null) {
+            melTy = mai.base.coerceIn(0, 3)
+            lastUsed["Y" + mref.num] = phrase
+            logUse(mai)
+        } else {
+            lastUsed["Y$melTy"] = phrase
+        }
+        // モジュールの AI 素材
+        var oai: AiItem? = null
+        if (rec == 5 && aiO.isNotEmpty()) {
+            val ot = floatArrayOf(0.6f)
+            val od = abOverride(pickAvoid(r, applyBias(r, withAi(ot, aiO), "O", aiO), IntArray(1) { -1 }), aiO, 1)
+            val oref = aiPick(aiO, od, 1)
+            val oa = if (oref != null) aiData[oref.num] else null
+            if (oref != null && oa != null) {
+                oai = oa
+                lastUsed["O" + oref.num] = phrase
+                logUse(oa)
+            }
+        }
+        val blend = mood == 2 && r.nextFloat() < 0.6f
+        val sc = Sec15.make(rec, mood, len, r, bar0, homeTonic, s.loopBars, melodyOn15, melTy, if (mref != null) mai else null, oai, blend)
+        // ドラムの感じ（4 つ打ち・ブロークン・ハーフタイム・なし）と、ゆれ（シャッフル）
+        sc.feel = 4
+        sc.swingAdd = 0f
+        if (sc.drum == 2) {
+            val x = r.nextFloat()
+            sc.feel = if (x < 0.35f) 0 else if (x < 0.6f) 1 else if (x < 0.8f) 2 else 3
+            if (r.nextFloat() < 0.3f) sc.swingAdd = 0.06f
+        } else if (sc.drum == 3) {
+            sc.feel = 3
+        } else if (sc.drum == 1) {
+            sc.feel = 0
+        }
+        sc.dropBar = sc.drum >= 2 && len >= 32 && r.nextFloat() < 0.5f
+        sc.loopId = loopHist[0]
+        swingAdd15 = sc.swingAdd
+        // テンポの移り（ときどき）
+        if (r.nextFloat() < 0.35f) bpmGoal = clampF(bpm + (if (r.nextBoolean()) 3f else -3f), 116f, 129f)
+        sec15 = sc
+    }
+
+    fun rec15(): Int = sec15?.rec ?: 9
+
+    /** v15：セル（v14 の過程）はミニマルテクノのレシピだけ。ほかは Gen15 の層が鳴る */
+    fun useCell14(): Boolean = !v15 || rec15() == 9
+
+    private val K_FLOOR = intArrayOf(112, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0)
+    private val K_BROKEN = intArrayOf(112, 0, 0, 100, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 90, 0)
+    private val K_HALF = intArrayOf(112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0)
+
+    fun kickRow15(row: IntArray, b: Int): IntArray {
+        val s = sec15 ?: return row
+        return when (s.feel) {
+            1 -> K_FLOOR
+            2 -> K_BROKEN
+            3 -> K_HALF
+            else -> row
+        }
+    }
+
+    fun kick15(b: Int): Float {
+        val s = sec15 ?: return 1f
+        if (s.dropBar && b == s.endBar() - 2) return 0f
+        return when (s.drum) {
+            2 -> 1f
+            3 -> 0.35f
+            else -> 0f
+        }
+    }
+
+    fun bass15(b: Int): Float {
+        val s = sec15 ?: return 1f
+        return when (s.drum) {
+            2 -> 1f
+            3 -> 0.5f
+            else -> 0f
+        }
+    }
+
+    fun stab15(): Float {
+        val s = sec15 ?: return 1f
+        return if (s.drum == 2) 1f else 0f
+    }
+
+    fun perc15(): Float {
+        val s = sec15 ?: return 1f
+        return when (s.drum) {
+            2 -> 1f
+            3 -> 0.5f
+            1 -> 0.3f
+            else -> 0f
+        }
+    }
+
+    fun percStep15(s: Int): Boolean {
+        val sc = sec15 ?: return true
+        return if (sc.feel == 3) (s and 1) == 0 else true
     }
 
     // ---- 小節ごとの層の状態 ----
@@ -2456,15 +2749,15 @@ object Gen10 {
     fun bar(p: Plan10, b: Int, t0: Int, bs: Double, out: ArrayList<Ev10>) {
         p.advanceTo(b / 8)
         val step = bs / 16.0
-        val kMul = p.kickMul(b)
-        val bMul = p.bassMul(b)
+        val kMul = p.kickMul(b) * p.kick15(b)
+        val bMul = p.bassMul(b) * p.bass15(b)
         val bOn = p.bassOn(b)
         val sOn = p.stabActive(b)
         val kp = p.kickParams()
         val bm = p.bassRoot()
         val tb = p.tomBase()
         val kty = p.kickTy()
-        val row = p.kickRow(b)
+        val row = if (p.v15) p.kickRow15(p.kickRow(b), b) else p.kickRow(b)
         val v14 = p.v14
         val bsh = if (v14) p.chShift14(b) else 0
         val maj14 = v14 && p.qual14(b) == 1
@@ -2477,7 +2770,7 @@ object Gen10 {
                 val kv = 0.9f * (if (row[s] >= 112) 1f else row[s] / 112f) * kMul * (if (row[s] >= 112) p.kAcc else 1f)
                 out.add(Ev10(base.toInt(), Ev10.KICK, kty, kv, 0f, kp[0], kp[1], kp[2], kp[3], kp[4], kp[5], 0, null))
             }
-            if (bOn && p.bassV[s] > 0) {
+            if (bOn && bMul > 0f && p.bassV[s] > 0) {
                 val tt = (base + 0.01 * step + (if (odd) p.bassSw * step else 0.0)).toInt()
                 val len = (step * p.bassLen * 0.9).toInt()
                 val bn0 = p.bassN[s]
@@ -2494,7 +2787,8 @@ object Gen10 {
                 if (v == 0 || !p.lineOn(ln, b)) continue
                 if (ln.prob < 1f && s % 4 != 0 && h10(b, s, ln.id + 7) > ln.prob) continue
                 if (v14 && !p.layerOk14(ln, b, s)) continue
-                val g = p.lineGain(ln, b)
+                if (p.v15 && !p.percStep15(s)) continue
+                val g = p.lineGain(ln, b) * p.perc15()
                 if (g <= 0f) continue
                 val sw = if (odd) (p.swing + ln.sw) * step else 0.0
                 val tt = (t0 + s * step + sw + (ln.off + 0.05f * p.au(7, pos)).toDouble() * step).toInt()
@@ -2567,7 +2861,7 @@ object Gen10 {
                     )
                 )
             }
-            if (sOn && p.stabHit(b, s) && (!v14 || p.stabGain(b) > 0f)) {
+            if (sOn && p.stabHit(b, s) && (!v14 || p.stabGain(b) > 0f) && p.stab15() > 0f) {
                 val tt = (base + 0.02 * step + (if (odd) p.stabSw * step else 0.0)).toInt()
                 var q = p.stabQ + 0.15f * p.au(4, pos)
                 if (q < 0.25f) q = 0.25f
@@ -2576,13 +2870,14 @@ object Gen10 {
                 if (pan < -0.8f) pan = -0.8f
                 out.add(
                     Ev10(
-                        tt, Ev10.STAB, p.stabTy, p.stabVel(b, s) * Fl10.sLv[p.stabDesign] * p.stabGain(b) * p.stabAcc, pan,
+                        tt, Ev10.STAB, p.stabTy, p.stabVel(b, s) * Fl10.sLv[p.stabDesign] * p.stabGain(b) * p.stabAcc * p.stab15(), pan,
                         p.stabTop * (1f + 0.35f * p.au(3, pos)), p.stabDec, p.stabFd, q, p.stabMin, 0f, 0, stabCh
                     )
                 )
             }
         }
-        if (v14) Min14.bar(p, b, t0, bs, out)
+        if (v14 && p.useCell14()) Min14.bar(p, b, t0, bs, out)
+        if (p.v15) Gen15.bar(p, b, t0, bs, out)
     }
 }
 
@@ -2607,6 +2902,33 @@ private val NN10 = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A",
 internal fun noteStr10(m: Int): String = NN10[((m % 12) + 12) % 12] + (m / 12 - 1)
 
 private fun stepsOf(v: IntArray, act: Boolean): IntArray = IntArray(16) { if (v[it] > 0) (if (act) 2 else 1) else 0 }
+
+/** v15：声（VOICE 1〜3）・主旋律（MELODY）・パルス（PULSE）の層 */
+private fun lanes15(p: Plan10, s15: Sec15, bar: Int, out: ArrayList<LaneUi>) {
+    val rb = bar - s15.startBar
+    if (rb < 0 || rb >= s15.len) return
+    if (p.laneKey15 != bar) {
+        for (a in p.laneSteps15) a.fill(0)
+        val tmp = ArrayList<Ev10>()
+        Gen15.bar(p, bar, 0, 1600.0, tmp)
+        for (e in tmp) {
+            val sl = e.x5.toInt() - 18
+            if (sl in 0..4) p.laneSteps15[sl][(e.t / 100).coerceIn(0, 15)] = 2
+        }
+        p.laneKey15 = bar
+    }
+    for (slot in 18..22) {
+        var any = false
+        for (t in s15.tracks) if (t.slot == slot && rb >= t.from && rb < t.to) any = true
+        if (!any) continue
+        val st = p.laneSteps15[slot - 18]
+        val key = if (slot == 21 && s15.rec != 7 && s15.rec != 11) "Y" + s15.melTy else if (slot == 22) "U0" else "Z" + s15.rec
+        val ja = if (slot == 21) "主旋律" else if (slot == 22) "パルス" else "声" + (slot - 17)
+        val en = if (slot == 21) "MELODY" else if (slot == 22) "PULSE" else "VOICE " + (slot - 17)
+        val rank = if (slot == 21) 44 else if (slot == 22) 43 else 42 - (slot - 18)
+        out.add(LaneUi(9010 + slot, slot, key, ja, en, 1, "", st, true, rank, false, ' '))
+    }
+}
 
 /** 画面に出す層の一覧（高い音が上になる順） */
 fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
@@ -2643,7 +2965,9 @@ fun lanes10(p: Plan10, bar: Int): List<LaneUi> {
         )
     }
     val sc14 = p.sec
-    if (p.v14 && sc14 != null) {
+    val s15 = p.sec15
+    if (p.v15 && s15 != null) lanes15(p, s15, bar, out)
+    if (p.v14 && sc14 != null && p.useCell14()) {
         val kk = sc14.k(bar)
         val bb = bar - sc14.startBar
         val con = bar >= sc14.startBar && bar < sc14.endBar - 1
@@ -2703,7 +3027,7 @@ fun nowPlaying10(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = if (p.v14) 14 else if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
+        ver = if (p.v15) 15 else if (p.v14) 14 else if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
@@ -2736,8 +3060,8 @@ fun nowPlaying10(
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false, v14: Boolean = false): NowPlaying {
-        val p = Plan10(seed, mask, v11, v12, v13, v14)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false, v14: Boolean = false, v15: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11, v12, v13, v14, v15)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }

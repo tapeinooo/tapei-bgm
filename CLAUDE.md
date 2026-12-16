@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 
 ## このアプリだけの決まり
 
-- メロディは入れない（伴奏だけのBGM）。**v14 だけの例外：歌えない短いくり返しの「セル」（低〜中の音域・やわらかい音色・小さな音程）は入れる。大きく跳ぶ・目立つ・歌える旋律は入れない。**
+- メロディは入れない（伴奏だけのBGM）。**v14 だけの例外：歌えない短いくり返しの「セル」（低〜中の音域・やわらかい音色・小さな音程）は入れる。大きく跳ぶ・目立つ・歌える旋律は入れない。v15 の例外：設定「主旋律」（初期オン）の、ゆっくり控えめな主旋律の層（MELODY）と、TINTINNABULI・SPIRITUAL LOOP の先導の声は入れる。**
 - 曲の中身はすべて seed から決める。お気に入りで同じ曲を再生できるように、曲作り（SongPlan・BarGenerator・Generator など）に seed 以外の乱数を使わない。音を鳴らす側のノイズ（ハイハットやクラックルなど）だけは別の乱数でよい。
 - 音は全部シンセで作り、音源ファイル（wav・mp3 など）は入れない。
 - **ホーム画面は、やさしい短い英語を、ピクセルフォント（Silkscreen）で出す。設定画面は、やさしい短い日本語を、日本語ピクセルフォント（DotGothic16）で出す。** どちらも利用者（自分）が望んだため。ホームには日本語を使わない（Silkscreen に日本語の字が無い）。設定の文字は JpFont.kt の DotGothicFont（SettingsScreen の `ProvideTextStyle` で入れる）。設定の中の UpdateSection も日本語（変更メモも出す）、ホームの UpdateBanner は英語。ホームの文字は Pixel.kt の PixelFont（MaterialTheme の typography にも入れてある）。新しい表示を足すときも、ホームは英語・大文字・ピクセルのドット絵アイコン、設定は日本語で。
@@ -156,7 +156,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **キャラクターの反応**：NowPlaying.aiEvent（1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え）と aiEventBar（小節）。Plan10.aiEvent/aiEventBar が元。Ui.kt が DjCharacter に渡すだけ（Dj.kt は別担当）。
 - 呼び出しの頻度：軽い呼び出しは名前だけ。良いモデルは 好みの分析（評価 10 件ごと・最短 15 分）・創造（20〜40 分）・アーク（約 60 分）・週のレポートだけ。すべて IO コルーチン（音の処理とは別）。
 
-## v14（いまの標準）：プロセス型ミニマル
+## v14：プロセス型ミニマル
 
 - ユーザーの声：「単調でおもしろくない」。v13 までは 8 小節ごとに 1〜3 個のランダムな変化で、耳が追える過程も覚えられる短い型もなかった。v14 は、ミニマル・ミュージックの作り方に寄せる。出典（短く）：Reich「Music as a Gradual Process」（聞こえる、方向のある過程）・*Piano Phase*（フェーズ）・*Drumming*（beat substitution＝休符を音に 1 つずつ置き換える）・*Clapping Music*（打楽器のフェーズ）、Glass の加法的／減法的プロセス、Riley *In C*（短い型のくり返し）、Reich *Music for 18 Musicians*（長く保つ和音の輪と、はっきりした移り）、Margulis *On Repeat*（正確なくり返しが注意を他の層へ移し、体の参加を呼ぶ）。
 - `SongPlan.CURRENT_VER = 14`。Engine.makeSource が ver>=14 で `Stream10Renderer(..., v11, v12, v13, v14)`、Plan10 に `v14` の印（v14 は v13 も true）。**v13 以前の再生は変えない**：変更はすべて `if (v14)`／`(!v14 || ...)` の中で、v≤13 では乱数の引く回数・順番・式が同じ（`bpm` の揺れは `bj` に取り出しただけ）。新しい乱数は区間ごとの `Random(mix(seed xor 0x14A1L, フレーズ))` と輪の `0x14C0L`（Plan10.newSection14 / initHarmony14）だけ。
@@ -168,3 +168,19 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **好み・AI**：キー `M0`〜`M7`（音色。ホームの CELL 行のキー。AI のセルは `C<番号>`）・`C0`〜（内蔵セル）・`X0`〜`X4`（過程）・`H0`〜`H2`（輪）。`applyBias`（約 25% は好みを無視）と `withAi`（`aiC`/`aiX`/`aiH`）で選ぶ。A/B・`logUse`（中身をログに）・`a`/`i`/`x` は他の種類と同じ。AiLib の新しい type：`cell`（base＝音色 0〜7、pat＝16 ステップの強さ、nt＝音の表の番号 0〜5、p[0]＝周期 3/5/6/12/16、3〜8 音）・`process`（base＝過程 0〜4、p＝[4|8 小節, 8〜22 フレーズ]）・`chordCycle`（steps＝[根音 0〜11, 質 0〜4] を 4〜11 個）。文字は `C`・`X`・`H`（`R` は ムードのキーなので使わない）。セット案（`Wp`）に `process`・`sectionPhrases` を足し、Dir10 の `pt`/`sl` で次の区間にだけ効く（ログに入る）。Preview10 は `M`/`C` を鳴らす（`Min14.preview`）。typeOrd10 は M/C/X/H をペアの学習から外す。
 - **画面**：LaneUi（slot 18=CELL・19=CELL 2、id 9000/9001、key は音色か AI の番号）。`nowPlaying10` の `morph` が `PHASE 5/16 · Am7`（`Plan10.status14`。英語なので `PixText.tag` はそのまま通す）、`barsLeft` は次の歩までの小節数。keyName は `homeTonic`。
 - 守ること：メロディのような目立つ線にしない・音は静かめ（セルはドラムの少し下）・確保は最初だけ・乱数は区間を作るときだけ・v13 以前を変えない。
+
+## v15（いまの標準）：レシピ・和音ループ・モジュール・パルス・主旋律
+
+- ユーザーの声：「短め、にしてもまだ単調に続く。もっと変化をつけるか、シンプルな主旋律をつけるか、ミニマルミュージックの作り方をもっとマスターして」「有名なミニマル・ミュージックを参考にかっこよく」。v14 は 1 つの和音と 1 つの過程を 2〜6 分保っていて静的すぎた。v15 は、複数の時間の長さで必ず何かが動くようにする。出典（技法だけ。実際のメロディ・和音進行・リズムは写さない）：Glass の和音ループ・Riley「In C」のモジュール・Reich「18人の音楽」のパルスと息づかい（スウェル）・Pärt の tintinnabuli・Adams・Frahm・Floating Points。
+- `SongPlan.CURRENT_VER = 15`。Engine.makeSource が ver>=15 で `Stream10Renderer(..., v14, v15)`、Plan10 に `v15`（v15 は v14 も true）。**v14 以前の再生は変えない**：変更はすべて `if (v15)`／`sec15 == null` のとき 1 を返す関数（`kick15`・`bass15`・`stab15`・`perc15`・`percStep15`・`useCell14`）と、`swing` を `swingBase0 + swingAdd15` にした（v14 以前は +0f）だけ。Sec14 の和音ループ（`loopPc`）も null なら v14 の動き。新しい乱数は場面ごとの `Random(mix(seed xor 0x15A1L, フレーズ))` だけ（v14 の `rr` の引き方は変えない）。
+- ファイル：**Minimal15.kt**＝`Rec15`（12 のレシピ・ムード別の重み・ドラム）・`Loop15`（Glass の和音ループ 10 個・2 つの調・ループ・ブレーカー）・`Trk15`（層）・`Sec15`（場面の状態：長さ・層の入退場・モジュール・図形・主旋律の主題・ドラムの感じ。`make` が seed から作る）・`Gen15`（小節ごとの演奏データ）。Stream10.kt の `pickRecipe15`・`harmony15`・`finish15`（場面を作る）、`lanes15`（画面）。声は Stream10Renderer.kt の `V15Voice`／`Pool15`（音色 14 個：フルート・FM ベル・オルガン・ソーのリード・マレット・パッド・プラック・ピアノ・チェレスタ・ハープシコード・弦（トレモロ）・ウッドブロック・ドローン・シンセのアルペジオ。確保なし・20 声。`Ev10.V15`＝6。x5＝層の番号 18〜22）。
+- **場面（Sec15）**：`newSection14` の中で、レシピを選び（直近 2 つを避ける・設定でオフのものを除く・好み `Z0`〜`Z11`・AI の `recipe`）、和音ループを決め（`harmony15`：2〜4 和音を 1〜2 小節ごと。PULSES は 8〜11 和音の輪を 4 小節ごと、COUNTERPOINT は 2 つの調を 8 小節ずつ）、v14 の本体（セル・過程・LAYER）はそのまま動かし、最後に `finish15` が長さ・ドラム・テンポの移りを決める。長さは設定「場面の長さ」（短め 24〜40 小節・ふつう 48〜72・長め 96〜120。FOCUS ×1.25・GROOVE ×0.8・SLEEP ×1.1。AI の sectionPhrases が優先）。v14 のセルと過程は MINIMAL TECHNO だけが使う（`useCell14`）。
+- **Glass の和音ループ**：`Sec14.loopPc/loopQ/loopBars` が `pcAt/qAt/shiftAt` を決める。ベース・スタブ・セル・Gen15 の層が同じ和音に写る。`brkEvery`（8 か 16 小節）のサイクルの最後の枠だけ `brkPc/brkQ`（ループ・ブレーカー）。
+- **Riley のモジュール**：`Sec15.mods`（6〜16 個。足す・引く・ずらす・音を変える）と声ごとの `modAt`（くり返しの回数は seed から。声ごとに範囲が違い、重なってずれる）。AI の `moduleSet` があればそれを使う。
+- **Reich のパルスとスウェル**：`R15.PULSE`。`Sec15.swP/swPh`（2〜8 小節の波、声ごとに位相がちがう）。ほかに PHASE（12 音の図形・ずれる声は 1 歩ずつ先へ）・CANON・ADD（足していく）・ARPB（フィルターが開く）など `R15.*`。
+- **主旋律**：`R15.MEL`。主題は AABA か AA'BA'（4 か 8 小節）。長い音中心・順次進行・音階の番号 4〜10（C4〜C5 あたり）。強拍は和音の音に寄せる（`snap`）。変奏は装飾・リズムのずらし・終わりの音の変更・オクターブ下。入るのはテクスチャができたあと（16〜24 小節）、1〜3 分で抜ける。音色は `Y0`〜`Y3`（好みが効く）か AI の `melody`。
+- **ドラム**：`Sec15.drum`（0 なし・1 とても軽い・2 テクノ・3 GROOVE の小さなキック）と `feel`（0 設計どおり・1 4 つ打ち・2 ブロークン・3 ハーフタイム・4 なし）・`swingAdd`・`dropBar`（区間の終わりの 1 つ前のキック抜き）。
+- **設定とログ**：Prefs の `melodyOn`・`sceneLen`・`recipeMask`。変えると Dir10 の kind `"m"`（nz=主旋律・req=場面の長さ・rc=レシピの印）を流れに入れ、ログに残る（次の場面から効く）。新しい流れは最初に今の設定を `"m"` で入れる。お気に入りの再生はログの `"m"` から同じにする。
+- **AI**：AiLib の新しい type：`harmonicLoop`（letter L・2〜4 和音）・`melody`（Y・steps=[音階の番号 -3〜3, 長さ 4/8/16]・3〜10 音・順次進行・長い音中心）・`moduleSet`（O・16 ステップ×6〜16 個）。`recipe` はアークの Wp に（Dir10 の `rp`）。好みのキーは `Z`（レシピ）・`L`（ループ）・`Y`（主旋律の音色）。
+- **画面**：LaneUi の slot 18〜20＝VOICE 1〜3・21＝MELODY・22＝PULSE（id 9010+slot）。STATUS に `PULSES · after Reich · Am7 > Fmaj7 · MOD 5/12`（`status14`）。設定の再生タブに「主旋律」「場面の長さ」「レシピ」。
+- 守ること：レシピは技法・質感・形だけをまねる（実際の曲のメロディ・和音進行・リズムをコピーしない）・主旋律は控えめ（セルより少し上、刺さらない）・確保は最初だけ・乱数は場面を作るときだけ・v14 以前を変えない。

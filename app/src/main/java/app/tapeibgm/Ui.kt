@@ -263,8 +263,11 @@ private fun Dashboard(np: NowPlaying) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("NEXT CHANGE · ${np.barsLeft + 1} BARS", color = Pal.Text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
                     val tag = PixText.tag(np.morph)
-                    if (tag.isNotEmpty()) Text(tag, color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (tag.isNotEmpty() && np.ver < 15) Text(tag, color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+                // v15：レシピ・和音ループ・進み（例「PULSES · after Reich · Am7 > Fmaj7 · MOD 5/12」）は 1 行まるごと
+                val tag15 = if (np.ver >= 15) PixText.tag(np.morph) else ""
+                if (tag15.isNotEmpty()) Text(tag15, color = Pal.Amber, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 2)
             } else {
                 PxBar(np.progress, Pal.Mint)
             }

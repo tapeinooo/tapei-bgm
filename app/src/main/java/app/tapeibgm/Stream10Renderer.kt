@@ -881,19 +881,242 @@ private class CellPool14 {
     }
 }
 
+/**
+ * v15：レシピの声。ty 0=フルート（サイン＋息）1=やわらかい FM ベル 2=オルガン 3=ソフトなソーのリード（低いカットオフ）4=マレット 5=パッド
+ * 6=プラック（ギター風）7=ピアノ 8=チェレスタ 9=ハープシコード 10=弦（トレモロ）11=ウッドブロック 12=ドローン 13=シンセのアルペジオ。
+ * x1=周波数 x2=減衰（持続系は余韻）の時定数（秒） x3=明るさ x4=立ち上がり（秒） n=ゲート（サンプル）。確保は最初だけ。
+ */
+private class V15Voice(seed: Int) {
+    var on = false
+    private var ty = 0
+    private var ph = 0f
+    private var ph2 = 0f
+    private var ph3 = 0f
+    private var inc = 0f
+    private var env = 0f
+    private var aMul = 0.999f
+    private var e2 = 0f
+    private var m2 = 0.99f
+    private var vel = 0f
+    private var pl = 0.7f
+    private var pr = 0.7f
+    private var age = 0
+    private var gate = 0
+    private var att = 100
+    private var lp = 0f
+    private var lp2 = 0f
+    private var bright = 0.6f
+    private var ns = seed
+    private var vib = 0f
+    private var trem = 0f
+    private var sus = false
+
+    private fun noise(): Float {
+        ns = ns xor (ns shl 13)
+        ns = ns xor (ns ushr 17)
+        ns = ns xor (ns shl 5)
+        return ns / 2147483648f
+    }
+
+    fun hit(e: Ev10) {
+        ty = e.ty
+        inc = e.x1 / Dsp.SR
+        vel = e.vel
+        bright = if (e.x3 < 0f) 0f else if (e.x3 > 1f) 1f else e.x3
+        var dec = e.x2
+        if (dec < 0.03f) dec = 0.03f
+        aMul = exp(-1.0 / (dec * Dsp.SRD)).toFloat()
+        var d2 = dec * 0.35f
+        if (d2 < 0.02f) d2 = 0.02f
+        m2 = exp(-1.0 / (d2 * Dsp.SRD)).toFloat()
+        sus = ty == 0 || ty == 2 || ty == 3 || ty == 5 || ty == 10 || ty == 12
+        var a = if (e.x4 > 0f) e.x4 else when (ty) {
+            0 -> 0.05f
+            2 -> 0.03f
+            3 -> 0.08f
+            5 -> 0.06f
+            10 -> 0.15f
+            12 -> 0.5f
+            else -> 0.003f
+        }
+        if (a < 0.002f) a = 0.002f
+        att = (a * Dsp.SR).toInt()
+        gate = e.n
+        pl = 0.7071f * (1f - 0.8f * e.pan)
+        pr = 0.7071f * (1f + 0.8f * e.pan)
+        ph = 0f
+        ph2 = 0f
+        ph3 = 0f
+        lp = 0f
+        lp2 = 0f
+        env = 1f
+        e2 = 1f
+        age = 0
+        vib = 0f
+        trem = 0f
+        on = true
+    }
+
+    fun render(hl: FloatArray, hr: FloatArray, st: FloatArray, a: Int, b: Int) {
+        if (!on) return
+        for (i in a until b) {
+            ph += inc
+            if (ph >= 1f) ph -= 1f
+            var s: Float
+            when (ty) {
+                0 -> {
+                    vib += 5.2f / Dsp.SR
+                    if (vib >= 1f) vib -= 1f
+                    val vd = if (age > 11000) 1f else age / 11000f
+                    ph += inc * 0.004f * vd * Dsp.sinT(vib)
+                    s = Dsp.sinT(ph) + 0.12f * Dsp.sinT(ph * 2f)
+                    lp += (noise() - lp) * 0.2f
+                    s += lp * (0.10f + 0.12f * bright) * (if (age < att) 1.5f else 1f)
+                }
+                1 -> {
+                    ph2 += inc * 3.5f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    s = Dsp.sinT(ph + (0.2f + 1.0f * bright * e2) * Dsp.sinT(ph2))
+                }
+                2 -> {
+                    ph2 += inc * 2f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 3f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = 0.8f * Dsp.sinT(ph) + 0.35f * Dsp.sinT(ph2) + 0.15f * bright * Dsp.sinT(ph3)
+                }
+                3 -> {
+                    ph2 += inc * 1.004f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    val saw = (ph + ph2) - 1f
+                    lp += (saw - lp) * (0.015f + 0.07f * bright)
+                    s = lp * 1.8f
+                }
+                4 -> {
+                    ph2 += inc * 3.93f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    s = Dsp.sinT(ph) + 0.4f * e2 * Dsp.sinT(ph2)
+                }
+                5 -> {
+                    ph2 += inc * 1.004f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 2f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = 0.6f * Dsp.sinT(ph) + 0.5f * Dsp.sinT(ph2) + 0.2f * Dsp.sinT(ph3)
+                }
+                6 -> {
+                    val saw = 2f * ph - 1f
+                    var c = 0.03f + 0.5f * bright * e2
+                    if (c > 0.6f) c = 0.6f
+                    lp += (saw - lp) * c
+                    s = lp * 1.2f
+                }
+                7 -> {
+                    ph2 += inc * 2.003f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 3.01f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = Dsp.sinT(ph) + 0.35f * e2 * Dsp.sinT(ph2) + 0.12f * e2 * e2 * Dsp.sinT(ph3)
+                }
+                8 -> {
+                    ph2 += inc * 4.01f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 5.9f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = Dsp.sinT(ph) + 0.4f * e2 * Dsp.sinT(ph2) + 0.15f * e2 * e2 * Dsp.sinT(ph3)
+                }
+                9 -> {
+                    val saw = 2f * ph - 1f
+                    lp += (saw - lp) * (0.1f + 0.45f * e2)
+                    s = lp * 1.1f
+                }
+                10 -> {
+                    ph2 += inc * 1.006f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    trem += 5.5f / Dsp.SR
+                    if (trem >= 1f) trem -= 1f
+                    val saw = (ph + ph2) - 1f
+                    lp += (saw - lp) * (0.03f + 0.1f * bright)
+                    s = lp * (0.85f + 0.15f * Dsp.sinT(trem)) * 1.6f
+                }
+                11 -> {
+                    s = Dsp.sinT(ph) * e2 + 0.3f * noise() * e2
+                }
+                12 -> {
+                    ph2 += inc * 2f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 3f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = Dsp.sinT(ph) + 0.3f * Dsp.sinT(ph2) + 0.1f * Dsp.sinT(ph3)
+                }
+                else -> {
+                    val saw = 2f * ph - 1f
+                    lp += (saw - lp) * (0.03f + 0.55f * bright)
+                    lp2 += (lp - lp2) * 0.6f
+                    s = lp2 * 1.4f
+                }
+            }
+            env *= aMul
+            e2 *= m2
+            var g = env
+            if (sus) {
+                g = if (age >= gate) env else 1f
+                if (age < gate) env = 1f
+                if (age < att) g *= age / att.toFloat()
+            } else if (age < 80) {
+                g *= age / 80f
+            }
+            age++
+            val y = s * g * vel * 0.2f
+            hl[i] += y * pl
+            hr[i] += y * pr
+            st[i] += y * 0.3f
+            if (env < 0.003f) {
+                on = false
+                break
+            }
+        }
+    }
+}
+
+/** v15 の声のプール（空いているものを使い、なければ古いほうから借りる。確保は最初だけ） */
+private class Pool15 {
+    private val vs = Array(20) { V15Voice(0x2F6E2B1 + it * 7919) }
+    private var round = 0
+
+    fun hit(e: Ev10) {
+        var pick = -1
+        for (k in vs.indices) {
+            if (!vs[k].on) {
+                pick = k
+                break
+            }
+        }
+        if (pick < 0) {
+            pick = round
+            round = (round + 1) % vs.size
+        }
+        vs[pick].hit(e)
+    }
+
+    fun render(hl: FloatArray, hr: FloatArray, st: FloatArray, a: Int, b: Int) {
+        for (v in vs) v.render(hl, hr, st, a, b)
+    }
+}
+
 private class BarRec10(var t: Int, val bar: Int, val barSamples: Double, val bpm: Int, val chg: String)
 
 /**
  * v9 の再生。v8 と同じ構成（小節ごとに演奏データを作ってシンセで鳴らす）で、声の種類と層の設計を増やした版。
  * 効果は最小限：ごく短いルームと、スタブ（まれにベース）にだけ低音を切った短いディレイ。
  */
-private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f)
+private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f, 4f)
 
 class Stream10Renderer(
     val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
-    private val v13: Boolean = false, private val v14: Boolean = false
+    private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false
 ) : Source {
-    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14)
+    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<Ev10>(512)
@@ -911,6 +1134,7 @@ class Stream10Renderer(
     private val stab = Stab10()
     private val neta = Neta10()
     private val cells = CellPool14()
+    private val pool15 = Pool15()
 
     /** 層ごとの音の強さ（0〜1）。0=キック 1=ベース 2=和音 3=ネタ 4〜=パーカッション（種類順）。ブロックごとに下がり、鳴ったときに上がる */
     val lv = FloatArray(24)
@@ -956,6 +1180,7 @@ class Stream10Renderer(
             if (v13) syncAi()
             plan.queue(Learn.snapshotDir(v13))
             if (v11) plan.queue(reqDir(Prefs.request))
+            if (v15) plan.queue(styleDir())
         }
         plan.advanceTo(startSeg)
         if (favLog.isNotEmpty()) {
@@ -1035,6 +1260,20 @@ class Stream10Renderer(
         val d = Dir10(0, "q")
         d.req = m
         return d
+    }
+
+    /** v15：設定（主旋律・場面の長さ・レシピ）の写し。流れに入ったものはログに残り、お気に入りの再生で同じになる */
+    private fun styleDir(): Dir10 {
+        val d = Dir10(0, "m")
+        d.nz = if (Prefs.melodyOn) 1 else 0
+        d.req = Prefs.sceneLen
+        d.rc = Prefs.recipeMask
+        return d
+    }
+
+    /** v15：設定が変わったとき（次の場面から効く） */
+    fun setStyle15() {
+        if (v15) plan.queue(styleDir())
     }
 
     /** v11：リクエストを選ぶ（次のフレーズの区切りからなめらかに近づく） */
@@ -1157,6 +1396,7 @@ class Stream10Renderer(
         stab.render(hl, hr, st, a, b)
         neta.render(hl, hr, a, b)
         if (v14) cells.render(hl, hr, st, a, b)
+        if (v15) pool15.render(hl, hr, st, a, b)
     }
 
     private fun slotOf(e: Ev10): Int = when (e.kind) {
@@ -1165,6 +1405,7 @@ class Stream10Renderer(
         Ev10.STAB -> 2
         Ev10.NETA -> 3
         Ev10.CELL -> if (e.x4 >= 1.5f) 20 else if (e.x4 >= 0.5f) 19 else 18
+        Ev10.V15 -> if (e.x5 >= 18f && e.x5 <= 22.5f) e.x5.toInt() else 22
         else -> if (e.ty in 0..19) 4 + e.ty else 23
     }
 
@@ -1210,6 +1451,7 @@ class Stream10Renderer(
                 Ev10.STAB -> stab.hit(ee)
                 Ev10.NETA -> neta.hit(ee)
                 Ev10.CELL -> cells.hit(ee)
+                Ev10.V15 -> pool15.hit(ee)
                 else -> percHit(ee)
             }
         }
@@ -1306,6 +1548,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
     private val stab = Stab10()
     private val neta = Neta10()
     private val cells = CellPool14()
+    private val pool15 = Pool15()
     private val kb = FloatArray(Dsp.MAXB)
     private val bb = FloatArray(Dsp.MAXB)
     private val hl = FloatArray(Dsp.MAXB)
@@ -1341,6 +1584,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
         stab.render(hl, hr, st, a, b)
         neta.render(hl, hr, a, b)
         cells.render(hl, hr, st, a, b)
+        pool15.render(hl, hr, st, a, b)
     }
 
     fun render(oL: FloatArray, oR: FloatArray, n: Int) {
@@ -1371,6 +1615,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
                 Ev10.STAB -> stab.hit(e)
                 Ev10.NETA -> neta.hit(e)
                 Ev10.CELL -> cells.hit(e)
+                Ev10.V15 -> pool15.hit(e)
                 else -> percHit(e)
             }
         }

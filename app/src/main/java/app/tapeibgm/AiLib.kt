@@ -133,6 +133,9 @@ object AiLib {
         "cell" -> 'C'
         "process" -> 'X'
         "chordCycle" -> 'H'
+        "harmonicLoop" -> 'L'
+        "melody" -> 'Y'
+        "moduleSet" -> 'O'
         else -> 'G'
     }
 
@@ -144,6 +147,9 @@ object AiLib {
         "cell" -> "セル"
         "process" -> "過程"
         "chordCycle" -> "和音の輪"
+        "harmonicLoop" -> "和音ループ"
+        "melody" -> "主旋律"
+        "moduleSet" -> "モジュール集"
         else -> "セット"
     }
 
@@ -385,6 +391,9 @@ object AiLib {
             'C' -> n in 0 until Cel14.N
             'X' -> n in Cel14.pEn.indices
             'H' -> n in Chord14.RINGS.indices
+            'L' -> n in Loop15.L.indices
+            'Y' -> n in 0..3
+            'Z' -> n in 0 until Rec15.N
             else -> false
         }
     }
@@ -507,6 +516,53 @@ object AiLib {
             if (ch.size < 4) return null
             return AiItem(num, type, nm, jn, 0, null, null, null, null, ch, born)
         }
+        if (type == "harmonicLoop") {
+            // v15：2〜4 和音のループ（根音の半音 0〜11 と質 0〜4。となりが同じ和音は除く）
+            val ch = ArrayList<IntArray>()
+            if (steps != null) for (s in steps) {
+                if (s.size < 2) continue
+                val e = intArrayOf(((s[0] % 12) + 12) % 12, s[1].coerceIn(0, 4))
+                val last = if (ch.isEmpty()) null else ch[ch.size - 1]
+                if (last != null && last[0] == e[0] && last[1] == e[1]) continue
+                ch.add(e)
+                if (ch.size >= 4) break
+            }
+            if (ch.size < 2 || (ch[0][0] == ch[1][0] && ch[0][1] == ch[1][1])) return null
+            return AiItem(num, type, nm, jn, 0, null, null, null, null, ch, born)
+        }
+        if (type == "melody") {
+            // v15：主旋律の主題（音階の番号 -3〜3 と長さ 4・8・16 ステップ）。3〜10 音。順次進行（となりとの差は 2 まで）、長い音が中心
+            val ml = ArrayList<IntArray>()
+            var prev = 0
+            if (steps != null) for (s in steps) {
+                if (s.size < 2) continue
+                var dg = s[0].coerceIn(-3, 3)
+                if (ml.isNotEmpty()) dg = dg.coerceIn(prev - 2, prev + 2).coerceIn(-3, 3)
+                val dr = if (s[1] >= 12) 16 else if (s[1] >= 6) 8 else 4
+                ml.add(intArrayOf(dg, dr))
+                prev = dg
+                if (ml.size >= 10) break
+            }
+            if (ml.size < 3) return null
+            var quick = 0
+            for (m in ml) if (m[1] == 4) quick++
+            if (quick * 2 > ml.size) return null
+            return AiItem(num, type, nm, jn, base.coerceIn(0, 3), null, null, null, null, ml, born)
+        }
+        if (type == "moduleSet") {
+            // v15：In C 風のモジュール集（6〜16 個。1 つは 16 ステップで、音の番号 0〜5・休符 -1。2〜9 音）
+            val ms = ArrayList<IntArray>()
+            if (steps != null) for (s in steps) {
+                val m = IntArray(16) { i -> if (i < s.size) s[i].coerceIn(-1, 5) else -1 }
+                var c = 0
+                for (x in m) if (x >= 0) c++
+                if (c < 2 || c > 9) continue
+                ms.add(m)
+                if (ms.size >= 16) break
+            }
+            if (ms.size < 6) return null
+            return AiItem(num, type, nm, jn, 0, null, null, null, null, ms, born)
+        }
         val maxBase = when (type) {
             "kick" -> 15
             "bass" -> 15
@@ -624,6 +680,32 @@ object AiLib {
                 val j = arr.optJSONObject(i) ?: continue
                 val type0 = j.optString("type", "")
                 val type = if (type0.equals("chordCycle", ignoreCase = true)) "chordCycle" else type0.lowercase()
+                if (type0.equals("harmonicLoop", ignoreCase = true) || type0.equals("moduleSet", ignoreCase = true) || type0.equals("melody", ignoreCase = true)) {
+                    val ty15 = if (type0.equals("harmonicLoop", ignoreCase = true)) "harmonicLoop" else if (type0.equals("moduleSet", ignoreCase = true)) "moduleSet" else "melody"
+                    val st15 = ArrayList<IntArray>()
+                    if (ty15 == "harmonicLoop") {
+                        val ca = j.optJSONArray("chords")
+                        if (ca != null) for (ci in 0 until minOf(ca.length(), 6)) {
+                            val co = ca.optJSONObject(ci) ?: continue
+                            var qi = Chord14.SUF.indexOf(co.optString("quality", "m7"))
+                            if (qi < 0) qi = co.optInt("quality", 0)
+                            st15.add(intArrayOf(co.optInt("root", 0), qi))
+                        }
+                    } else if (ty15 == "melody") {
+                        val na = j.optJSONArray("degrees")
+                        val da = j.optJSONArray("durations")
+                        if (na != null) for (ni in 0 until minOf(na.length(), 12)) st15.add(intArrayOf(na.optInt(ni, 0), if (da != null) da.optInt(ni, 8) else 8))
+                    } else {
+                        val ma = j.optJSONArray("modules")
+                        if (ma != null) for (mi in 0 until minOf(ma.length(), 18)) {
+                            val r16 = rawInts(ma.optJSONArray(mi)) ?: continue
+                            st15.add(r16)
+                        }
+                    }
+                    val x15 = build(0, ty15, j.optString("name", ""), j.optString("ja", ""), j.optInt("timbre", 0), null, null, null, null, st15, now) ?: continue
+                    out.add(x15)
+                    continue
+                }
                 if (type != "kick" && type != "bass" && type != "stab" && type != "perc" && type != "cell" && type != "process" && type != "chordCycle") continue
                 if (type == "chordCycle") {
                     val ca = j.optJSONArray("chords")

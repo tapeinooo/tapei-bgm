@@ -180,7 +180,7 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12, ver >= 13, ver >= 14)
+        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12, ver >= 13, ver >= 14, ver >= 15)
         else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
@@ -323,6 +323,11 @@ object Engine {
         autoSleepFor = 0L
         sleepTotalMs = min * 60_000L
         if (min <= 0 && Prefs.request == 0) live?.setRequest(0)
+    }
+
+    /** v15：設定（主旋律・場面の長さ・レシピ）が変わった。流れには次のフレーズの区切りで入り、次の場面から効く */
+    fun styleChanged15() {
+        live?.setStyle15()
     }
 
     // ---- v11：リクエスト ----

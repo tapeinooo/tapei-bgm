@@ -238,12 +238,42 @@ class Sec14 {
 
     private fun useB(b: Int): Boolean = pend && ((b - startBar) / 4) % 2 == 1
 
-    fun pcAt(b: Int): Int = if (useB(b)) pcB else pcA
+    // v15：Glass 風の和音ループ（loopPc が null なら v14 までの動き）。loopBars 小節ごとに次の和音へ。brkEvery 小節サイクルの最後の枠は「ループ・ブレーカー」
+    var loopPc: IntArray? = null
+    var loopQ: IntArray? = null
+    var loopBars = 1
+    var brkPc = 0
+    var brkQ = 0
+    var brkEvery = 0
 
-    fun qAt(b: Int): Int = if (useB(b)) qB else qA
+    private fun loopI(b: Int, n: Int): Int {
+        val rel = if (b < startBar) 0 else b - startBar
+        return (rel / (if (loopBars < 1) 1 else loopBars)) % n
+    }
+
+    private fun isBrk(b: Int): Boolean {
+        if (brkEvery <= 0) return false
+        val rel = if (b < startBar) 0 else b - startBar
+        return rel % brkEvery >= brkEvery - loopBars
+    }
+
+    fun pcAt(b: Int): Int {
+        val lp = loopPc
+        if (lp != null) return if (isBrk(b)) brkPc else lp[loopI(b, lp.size)]
+        return if (useB(b)) pcB else pcA
+    }
+
+    fun qAt(b: Int): Int {
+        val lq = loopQ
+        if (lq != null) return if (isBrk(b)) brkQ else lq[loopI(b, lq.size)]
+        return if (useB(b)) qB else qA
+    }
 
     /** 区間の和音 A に対する、この小節の和音の根音のずれ（-6〜5 半音） */
-    fun shiftAt(b: Int): Int = if (!useB(b)) 0 else ((pcB - pcA + 18) % 12) - 6
+    fun shiftAt(b: Int): Int {
+        if (loopPc != null) return ((pcAt(b) - pcA + 18) % 12) - 6
+        return if (!useB(b)) 0 else ((pcB - pcA + 18) % 12) - 6
+    }
 
     private fun growing(kk: Int, n: Int): Boolean {
         if (subOnly) return false

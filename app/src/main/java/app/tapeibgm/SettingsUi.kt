@@ -91,6 +91,9 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     var favs by remember { mutableStateOf(Prefs.favorites()) }
     var enabled by remember { mutableStateOf(Prefs.enabledFlavours8()) }
     var length by remember { mutableIntStateOf(Prefs.songLength) }
+    var melodyOn by remember { mutableStateOf(Prefs.melodyOn) }
+    var sceneLen by remember { mutableIntStateOf(Prefs.sceneLen) }
+    var recMask by remember { mutableIntStateOf(Prefs.recipeMask) }
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
     var vol by remember { mutableFloatStateOf(Prefs.volume) }
@@ -250,6 +253,50 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         }, Pal.Purple)
                         Text(LowMaster.labels[bassLv], color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Hint("ふかい低音の量。スマホのスピーカーでも低音が感じやすいように、倍音も足します。すぐ変わります。")
+                    }
+
+                    PxPanel("主旋律", accent = Pal.Mint) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ゆっくりした主旋律を入れる", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            PxSwitch(melodyOn) {
+                                melodyOn = it
+                                Prefs.melodyOn = it
+                                Engine.styleChanged15()
+                            }
+                        }
+                        Hint("次の場面から効きます。オフでも、メロディが中心のレシピ（TINTINNABULI・SPIRITUAL LOOP）は、先導の声だけ抜いて流れます。")
+                    }
+
+                    PxPanel("場面の長さ", accent = Pal.Amber) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val sl = listOf("短め", "ふつう", "長め")
+                            for (i in sl.indices) {
+                                PxChip(sl[i], sceneLen == i, Pal.Amber, Modifier.weight(1f)) {
+                                    sceneLen = i
+                                    Prefs.sceneLen = i
+                                    Engine.styleChanged15()
+                                }
+                            }
+                        }
+                        Hint("短め＝約45〜90秒、ふつう＝約1.5〜2.5分、長め＝約3〜4分ごとに、新しい場面になります。")
+                    }
+
+                    PxPanel("レシピ", accent = Pal.Purple) {
+                        for (rr in 0 until Rec15.N step 2) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (k in rr until minOf(rr + 2, Rec15.N)) {
+                                    PxChip(Rec15.en[k] + " " + Rec15.ja[k], ((recMask shr k) and 1) == 1, Pal.Purple, Modifier.weight(1f), true) {
+                                        val nm = recMask xor (1 shl k)
+                                        if (nm != 0) {
+                                            recMask = nm
+                                            Prefs.recipeMask = nm
+                                            Engine.styleChanged15()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Hint("有名なミニマル・ミュージックの「作り方」（技法・質感・形）をまねた場面です。実際の曲のメロディはコピーしません。オンのものから選びます。次の場面から効きます。")
                     }
 
                     PxPanel("むかしの曲", accent = Pal.Muted) {

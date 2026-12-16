@@ -69,7 +69,7 @@ object PixText {
     fun tag(ja: String): String {
         if (ja.isEmpty() || ja.contains("×")) return ""
         // v14：もう英語の表示（例「PHASE 5/16 · Am7」）はそのまま出す
-        if (ja.all { it.code < 128 }) return ja
+        if (ja.all { it.code < 256 }) return ja
         return when (ja) {
             "パーカッション追加" -> "ADD PERC"
             "パーカッション抜け" -> "DROP PERC"

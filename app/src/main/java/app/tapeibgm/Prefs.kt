@@ -222,6 +222,21 @@ object Prefs {
         get() = p().getInt("length", 1)
         set(v) = p().edit().putInt("length", v).apply()
 
+    /** v15：主旋律（メロディの層）を入れるか。次の場面から効く */
+    var melodyOn: Boolean
+        get() = p().getBoolean("melodyOn", true)
+        set(v) = p().edit().putBoolean("melodyOn", v).apply()
+
+    /** v15：場面の長さ 0=短め（約 45〜90 秒）1=ふつう（約 1.5〜2.5 分）2=長め（約 3〜4 分） */
+    var sceneLen: Int
+        get() = p().getInt("sceneLen", 1).coerceIn(0, 2)
+        set(v) = p().edit().putInt("sceneLen", v.coerceIn(0, 2)).apply()
+
+    /** v15：使うレシピ（12 ビット。すべて入りが初期値） */
+    var recipeMask: Int
+        get() = p().getInt("recipeMask", 0xFFF) and 0xFFF
+        set(v) = p().edit().putInt("recipeMask", v and 0xFFF).apply()
+
     var sleepMinutes: Int
         get() = p().getInt("sleep", 0)
         set(v) = p().edit().putInt("sleep", v).apply()
