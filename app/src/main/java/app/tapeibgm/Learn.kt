@@ -38,6 +38,7 @@ object Names10 {
             'L' -> "LOOP " + (Loop15.en.getOrNull(n) ?: "?")
             'Y' -> "MELODY " + (arrayOf("FLUTE", "FM BELL", "ORGAN", "SAW LEAD").getOrNull(n) ?: "?")
             'Z' -> "RECIPE " + (Rec15.en.getOrNull(n) ?: "?")
+            'Q' -> "RECIPE " + (Rec16.en.getOrNull(n) ?: "?")
             'N' -> "FX " + (Fl10.netaEn.getOrNull(n) ?: "?")
             'U' -> "PULSE"
             'R' -> "MOOD " + (Req10.en.getOrNull(n) ?: "?")
@@ -87,6 +88,7 @@ object Names10 {
             'L' -> "和音ループ「" + (Loop15.ja.getOrNull(n) ?: "?") + "」"
             'Y' -> "主旋律「" + (arrayOf("フルート", "FMベル", "オルガン", "ソーのリード").getOrNull(n) ?: "?") + "」"
             'Z' -> "レシピ「" + (Rec15.ja.getOrNull(n) ?: "?") + "」"
+            'Q' -> "レシピ「" + (Rec16.ja.getOrNull(n) ?: "?") + "」"
             'N' -> "ネタ「" + (Fl10.netaJa.getOrNull(n) ?: "?") + "」"
             'U' -> "パルス"
             'R' -> "リクエスト「" + (Req10.names.getOrNull(n) ?: "?") + "」"

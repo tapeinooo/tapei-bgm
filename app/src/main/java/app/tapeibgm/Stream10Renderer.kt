@@ -1053,6 +1053,53 @@ private class V15Voice(seed: Int) {
                     if (ph3 >= 1f) ph3 -= 1f
                     s = Dsp.sinT(ph) + 0.3f * Dsp.sinT(ph2) + 0.1f * Dsp.sinT(ph3)
                 }
+                14 -> {
+                    // v16 コードのスタブ：デチューンしたのこぎり 2 本＋減衰するローパス
+                    ph2 += inc * 1.007f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    val saw = (ph + ph2) - 1f
+                    var c = 0.02f + (0.05f + 0.5f * bright) * e2
+                    if (c > 0.7f) c = 0.7f
+                    lp += (saw - lp) * c
+                    lp2 += (lp - lp2) * c
+                    s = lp2 * 1.5f
+                }
+                15 -> {
+                    // v16 ブリープ：サイン＋一瞬のピッチの下がり
+                    ph += inc * 0.5f * e2
+                    if (ph >= 1f) ph -= 1f
+                    s = Dsp.sinT(ph) + 0.25f * e2 * Dsp.sinT(ph * 2f)
+                }
+                16 -> {
+                    // v16 アシッド：低いレゾナンスのこぎり（フィルターの包絡で短く開く）
+                    val saw = 2f * ph - 1f
+                    var c = 0.04f + (0.03f + 0.4f * bright) * e2
+                    if (c > 0.6f) c = 0.6f
+                    lp += (saw - lp) * c
+                    lp2 += (lp - lp2) * c
+                    s = (lp2 + 0.9f * (lp - lp2)) * 1.6f
+                }
+                17 -> {
+                    // v16 ダブ・コード：やわらかく閉じていくのこぎり 2 本
+                    ph2 += inc * 1.005f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    val saw = (ph + ph2) - 1f
+                    val c = 0.015f + (0.02f + 0.3f * bright) * e2
+                    lp += (saw - lp) * c
+                    lp2 += (lp - lp2) * c
+                    s = lp2 * 2.2f
+                }
+                18 -> {
+                    // v16 チューニングしたトム：サイン＋ピッチの下がり
+                    ph += inc * 0.35f * e2 * e2
+                    if (ph >= 1f) ph -= 1f
+                    s = Dsp.sinT(ph) + 0.2f * e2 * Dsp.sinT(ph * 1.5f)
+                }
+                19 -> {
+                    // v16 ライド：高域のノイズ＋かるい金属の音
+                    lp += (noise() - lp) * 0.55f
+                    s = (noise() - lp) * 0.8f + 0.2f * Dsp.sinT(ph)
+                }
                 else -> {
                     val saw = 2f * ph - 1f
                     lp += (saw - lp) * (0.03f + 0.55f * bright)
@@ -1124,9 +1171,9 @@ private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f, 4f)
 
 class Stream10Renderer(
     val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
-    private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false
+    private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false, private val v16: Boolean = false
 ) : Source {
-    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15)
+    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15, v16)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<Ev10>(512)
@@ -1277,7 +1324,7 @@ class Stream10Renderer(
         val d = Dir10(0, "m")
         d.nz = if (Prefs.melodyOn) 1 else 0
         d.req = Prefs.sceneLen
-        d.rc = Prefs.recipeMask
+        d.rc = if (v16) Prefs.recipeMask16 else Prefs.recipeMask
         return d
     }
 

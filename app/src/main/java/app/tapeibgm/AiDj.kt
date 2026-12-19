@@ -201,7 +201,7 @@ object AiDj {
             // v15：レシピ（知らない名前は「おまかせ」）
             val rn = w.optString("recipe", "").lowercase().filter { it in 'a'..'z' }
             var ri = -1
-            for (k in 0 until Rec15.N) if (rn.isNotEmpty() && Rec15.en[k].lowercase().filter { it in 'a'..'z' }.startsWith(rn)) ri = k
+            for (k in 0 until Rec16.N) if (rn.isNotEmpty() && Rec16.en[k].lowercase().filter { it in 'a'..'z' }.startsWith(rn)) { ri = k; break }
             out.add(
                 Wp(
                     w.optInt("minute", 0).coerceIn(0, 60), mi, fi, if (en.isNaN()) 0.5f else en.coerceIn(0f, 1f),
@@ -426,7 +426,7 @@ object AiDj {
     private const val ARC_INSTR =
         "Plan a 60-minute set arc for a calm minimal techno BGM generator (no melodies). Reply with ONLY one JSON object: " +
             "{\"name\":\"<=12 chars Japanese\",\"waypoints\":[{\"minute\":0-60,\"mood\":\"focus|groove|chill|deep\",\"flavour\":\"<flavour id>\",\"energy\":0.0-1.0,\"bpm\":116-129,\"label\":\"RISING|PEAK|EASING|DEEP|STEADY|CALM\"}]}. " +
-            "Each waypoint may also set the minimal-music process of the next section: \"process\":\"phase|build|addsub|interlock|augment\" and \"sectionPhrases\":8-22 (one phrase is 8 bars; omit to leave it to the DJ), and the recipe (a minimal-music technique, never a copied tune): \"recipe\":\"pulses|counterpoint|phase|arpeggio|additive|modules|curved|tintinnabuli|shaker|minimaltechno|arpbuild|spiritual\". " +
+            "Each waypoint may also set the minimal-music process of the next section: \"process\":\"phase|build|addsub|interlock|augment\" and \"sectionPhrases\":8-22 (one phrase is 8 bars; omit to leave it to the DJ), and the recipe (a minimal-music technique, never a copied tune): \"recipe\":\"phasestab|pulsetechno|additivetechno|moduletechno|arpbuild|dubtechno|clickmicro|rolling|acidminimal|beatsubstitution\" (minimal techno: the groove always stays; rare interludes are named \"interlude...\"). " +
             "Use 4 to 8 waypoints sorted by minute, the first at minute 0. Respect the listener's taste, especially for the current context (time of day, weekday or weekend). " +
             "Change energy gradually and keep bpm steps small (at most 3 per step). No other text."
 
@@ -667,7 +667,7 @@ object AiDj {
         for (i in Chord14.RINGS.indices) rgs.put("H$i " + Chord14.ringEn[i] + " chords=" + (Chord14.RINGS[i].size / 2))
         cat.put("chordCycles", rgs)
         val rcs = JSONArray()
-        for (i in 0 until Rec15.N) rcs.put("Z$i " + Rec15.label(i))
+        for (i in 0 until Rec16.N) rcs.put("Q$i " + Rec16.label(i))
         cat.put("recipes", rcs)
         val lps = JSONArray()
         for (i in 0 until Loop15.N) lps.put("L$i " + Loop15.en[i])

@@ -594,8 +594,9 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
     }
 
     companion object {
+        /** いま新しく流す版。16 は v15 の上に、ミニマルテクノを主役に戻した版（グルーヴはいつもあり、ミニマル・ミュージックの技法をテクノの編曲として使う。10 のテクノのレシピ。v15 のレシピはインタールード。Minimal16.kt）。 */
         /** いま新しく流す版。15 は v14 に、ミニマル・ミュージックの技法（Glass の和音ループ・Riley「In C」のモジュール・Reich のパルスとスウェル・複数の時間の長さで変える）と 12 のレシピ・主旋律を足した流れ（Minimal15.kt と Stream10.kt などの v15 の分岐だけ。ver≤14 の再生は変えない）。14 は v13 を「プロセス型ミニマル」にした流れ（区間ごとに 1 つの短いセルと 1 つの聞こえる過程・和音の輪。Minimal14.kt と Stream10.kt などの v14 の分岐だけ。ver≤13 の再生は変えない）。13 は v12 に AI のネタ帳（好みの分析・新しい素材の創造）を足した流れ（Stream10.kt などの v13 の分岐だけ。ver≤12 の再生は変えない）。12 は v11 に重低音（サブキック・ランブル・サブベース・ドローン・低音の強さ・低域の倍音）を足した流れ（Stream10.kt の v12 の分岐）。11 は v10 に DJ へのリクエスト（おまかせ・集中・ノリ・チル・ディープ・おやすみ）・つまみ・AI へのひとことを足した流れ（Request.kt。Stream10.kt の v11 の分岐）。10 は v9 に好みの学習・AI のDJ・ネタ・すかすかの場面を足した流れ（Stream10.kt / Stream10Renderer.kt / Learn.kt / AiDj.kt）。9 は v8 を大きく変化させたミニマルテクノの流れ（Stream9.kt / Stream9Renderer.kt。たくさんの層の設計・味・大きな出来事）。8 はミニマルテクノ専門の、区切りのない 1 本の流れ（層ごとにゆっくり入れ替わる。Stream8.kt / Stream8Renderer.kt）。7 は DJ のセットのように、シンプルなループ（トラック）をカメロットで相性のよいキーへ、ブレンドなどでつなぐ（Stream7.kt / Stream7Renderer.kt）。6 は場面（シーン）の流れ：ジャンルごとに音の質感を変え、コントラストのあるジャンルへ 7 種類のつなぎで移る（Scene6.kt / Stream6.kt / Styles6.kt）。5 は v4 の calm 制約のまま、1/f ゆらぎ・フレーズ構造・エネルギーの波・確率つきの和声などで変化を増やした版（Stream5.kt）。4 はおだやかな BGM 版の流れ、3 は終わりのない流れ（Stream.kt / StreamRenderer.kt）で、SongPlan は使わない。SongPlan は ver 1・2 の曲専用 */
-        const val CURRENT_VER = 15
+        const val CURRENT_VER = 16
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {

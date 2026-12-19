@@ -237,6 +237,11 @@ object Prefs {
         get() = p().getInt("recipeMask", 0xFFF) and 0xFFF
         set(v) = p().edit().putInt("recipeMask", v and 0xFFF).apply()
 
+    /** v16：使うレシピ（22 ビット。0〜9=テクノのレシピ・10〜21=インタールード。テクノだけオンが初期値） */
+    var recipeMask16: Int
+        get() = p().getInt("recipeMask16", 0x3FF) and 0x3FFFFF
+        set(v) = p().edit().putInt("recipeMask16", v and 0x3FFFFF).apply()
+
     var sleepMinutes: Int
         get() = p().getInt("sleep", 0)
         set(v) = p().edit().putInt("sleep", v).apply()

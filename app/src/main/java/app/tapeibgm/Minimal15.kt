@@ -110,6 +110,10 @@ object R15 {
 /** v15 の場面 1 つぶんの状態。作ったあとは変わらない（Plan10.newSection14 の終わりで作る） */
 class Sec15 {
     var rec = 0
+
+    /** v16：レシピの番号（0〜9=テクノのレシピ 10〜21=インタールード。-1=v15 の場面）と、テクノのレシピの状態 */
+    var rec16 = -1
+    var t16: Sec16? = null
     var startBar = 0
     var len = 16
     var drum = 0
@@ -215,7 +219,7 @@ class Sec15 {
             return a
         }
 
-        private fun genModules(r: Random, n: Int): Array<IntArray> {
+        fun genModules(r: Random, n: Int): Array<IntArray> {
             val out = ArrayList<IntArray>()
             val base = IntArray(16) { -1 }
             val pos = intArrayOf(0, 4, 8, 12, 2, 6, 10, 14)
@@ -275,7 +279,7 @@ class Sec15 {
             return Array(out.size) { out[it] }
         }
 
-        private fun genFig(r: Random, rests: Int): IntArray {
+        fun genFig(r: Random, rests: Int): IntArray {
             val f = IntArray(12)
             var cur = r.nextInt(4)
             for (i in 0 until 12) {

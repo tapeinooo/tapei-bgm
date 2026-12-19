@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 
 ## このアプリだけの決まり
 
-- メロディは入れない（伴奏だけのBGM）。**v14 だけの例外：歌えない短いくり返しの「セル」（低〜中の音域・やわらかい音色・小さな音程）は入れる。大きく跳ぶ・目立つ・歌える旋律は入れない。v15 の例外：設定「主旋律」（初期オン）の、ゆっくり控えめな主旋律の層（MELODY）と、TINTINNABULI・SPIRITUAL LOOP の先導の声は入れる。**
+- メロディは入れない（伴奏だけのBGM）。**v14 だけの例外：歌えない短いくり返しの「セル」（低〜中の音域・やわらかい音色・小さな音程）は入れる。大きく跳ぶ・目立つ・歌える旋律は入れない。v15 の例外：設定「主旋律」（初期オン）の、ゆっくり控えめな主旋律の層（MELODY）と、TINTINNABULI・SPIRITUAL LOOP の先導の声は入れる。v16：主旋律がオンのとき、3〜5 音の控えめな「フック」を場面の一部だけ入れる。**
 - 曲の中身はすべて seed から決める。お気に入りで同じ曲を再生できるように、曲作り（SongPlan・BarGenerator・Generator など）に seed 以外の乱数を使わない。音を鳴らす側のノイズ（ハイハットやクラックルなど）だけは別の乱数でよい。
 - 音は全部シンセで作り、音源ファイル（wav・mp3 など）は入れない。
 - **ホーム画面は、やさしい短い英語を、ピクセルフォント（Silkscreen）で出す。設定画面は、やさしい短い日本語を、日本語ピクセルフォント（DotGothic16）で出す。** どちらも利用者（自分）が望んだため。ホームには日本語を使わない（Silkscreen に日本語の字が無い）。設定の文字は JpFont.kt の DotGothicFont（SettingsScreen の `ProvideTextStyle` で入れる）。設定の中の UpdateSection も日本語（変更メモも出す）、ホームの UpdateBanner は英語。ホームの文字は Pixel.kt の PixelFont（MaterialTheme の typography にも入れてある）。新しい表示を足すときも、ホームは英語・大文字・ピクセルのドット絵アイコン、設定は日本語で。
@@ -169,7 +169,20 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **画面**：LaneUi（slot 18=CELL・19=CELL 2、id 9000/9001、key は音色か AI の番号）。`nowPlaying10` の `morph` が `PHASE 5/16 · Am7`（`Plan10.status14`。英語なので `PixText.tag` はそのまま通す）、`barsLeft` は次の歩までの小節数。keyName は `homeTonic`。
 - 守ること：メロディのような目立つ線にしない・音は静かめ（セルはドラムの少し下）・確保は最初だけ・乱数は区間を作るときだけ・v13 以前を変えない。
 
-## v15（いまの標準）：レシピ・和音ループ・モジュール・パルス・主旋律
+## v16（いまの標準）：ミニマルテクノ first
+
+- ユーザーの声：「ちょっと全然ミニマルテクノじゃなくなっちゃった。」v15 のレシピ 12 個はほとんどドラムなしで、アプリがミニマルテクノでなくなった。v16 はミニマルテクノを主役に戻し、ミニマル・ミュージックの技法（Reich のフェーズ・パルス・ビート置き換え、Glass の加法、Riley のモジュール、Frahm の積み上げ、Basic Channel のダブ、Villalobos のマイクロ、Hood の転がり）を「テクノの編曲」として使う。実際の曲のメロディ・和音進行・リズムは写さない。
+- `SongPlan.CURRENT_VER = 16`。Engine.makeSource が ver>=16 で `Stream10Renderer(..., v15, v16)`、Plan10 に `v16`（v16 は v15 も true）。**v15 以前の再生は変えない**：変更はすべて `if (v16)` か `isTechno16`／`sec15.t16 != null` のときだけ。v15 の関数は `stab15(b)`・`perc15(b)` に引数を足しただけ（v16 でなければ同じ値）。新しい乱数は v15 の場面ごとの `r15`（v16 の場面を作るときだけ。v15 の引き方は変えない）。
+- ファイル：**Minimal16.kt**＝`Rec16`（22＝テクノ 10＋インタールード 12 の名前・ムード別の重み）・`Pend16`（テクノの和音）・`R16`（層の役割 30〜40）・`Sec16`（場面の状態：ブレイクダウンの小節・つなぎのなじませ・スタブの型・モジュール・ビート置き換えの順・フック）・`Gen16`（小節ごとのレシピの声。`Sec15.t16` が null か `rec16 >= 10` のときは `Gen15.bar`＝v15 のまま）。Stream10.kt の `pickRecipe16`・`harmony16`・`finish16`（場面を作る）、`kick15`・`bass15`・`stab15(b)`・`perc15(b)`・`percStep16`・`kickRow15`（グルーヴの出し入れ）。声は V15Voice の新しい音色 14=コードのスタブ・15=ブリープ・16=アシッド・17=ダブ・コード・18=チューニングしたトム・19=ライド（0〜13 は変えていない）。
+- **グルーヴはいつもある**：テクノのレシピの場面は `Sec15.drum=2`（キック・ベース・ハット・パーカッション・スタブ）。ドラムなしは `Sec16.brkFrom/brkTo`（8〜16 小節・1 場面に 1 回まで・約 45%・BEAT SUBSTITUTION にはなし）だけ。その間は kick15・bass15・stab15・perc15 が 0 になり、AIR（パッド）とレシピの声が鳴る。無音よけ（guard）は今まで通り。キックの感じ（`feel`）は 4 つ打ち 55%・設計どおり 20%・ブロークン 15%・ハーフ 10%（直前と同じなら避ける）。
+- **レシピ**（0〜9）：PHASE STAB・PULSE TECHNO・ADDITIVE TECHNO・MODULE TECHNO・ARP BUILD・DUB TECHNO・CLICK / MICRO（v14 のセルと LAYER を使う唯一のレシピ。`useCell14`）・ROLLING・ACID MINIMAL・BEAT SUBSTITUTION（`percStep16`＝キット全体のステップの置き換え・`kickRow15` で段階的にキックの型を変える）。**10〜21 はインタールード**（v15 のレシピ 0〜11。16〜32 小節・やわらかいキック `drum=3` か 3 割はドラムなし・設定でオン・初期オフ・約 22% で、直前から 3 場面以上あいたとき）。
+- **和声**（`harmony16`）：1 つの和音（8 小節）40%・2 和音の振り子（4 か 8 小節ごと）。PULSE・DUB は `Loop15.L` の 3〜4 和音（`Pend16.SLOW`）を 4 小節ごと。AI の `harmonicLoop` も効く。
+- **つなぎ**：`Sec16.blend`＝0 なら v14 の最後の 1 小節のドロップ（`brk14`）、4 か 8 なら `brk14` を止めて、場面の頭と終わりで声の明るさ（フィルター）を閉じる・開く（`Gen16` の `bl`）。
+- **設定・好み・AI**：Prefs の `recipeMask16`（22 ビット。初期は下位 10 ビット＝テクノだけオン。`styleDir` の `rc` に入りログに残る。テクノは最低 1 つオン）。好みのキーは `Q`（Rec16 の番号。v15 の `Z` は v15 だけ）。AiLib の `validDesignKey` と typeOrd10 に `Q`。AiDj の `recipe` は Rec16 の英語名（英字だけ・前方一致）、カタログは `Q<番号>`。
+- **画面**：STATUS は `PHASE STAB · after Reich / Mills · Am7 > Fmaj7 · PHASE 5/16`（`Gen16.prog`。ブレイクダウン中は `· BREAK`）。CLICK / MICRO は v14 の過程の表示。LaneUi は key `Q<番号>`。設定の再生タブに「レシピ（ミニマルテクノ）」と「インタールード」（スイッチ＋ v15 のレシピ 12 個）。
+- 守ること：グルーヴを抜くのはブレイクダウンだけ・鳴る声は静かめ（キックとベースが主役、スタブ・セルは中くらい、パルスとパッドは下）・主旋律は 3〜5 音の控えめなフック・確保は最初だけ・v15 以前を変えない。
+
+## v15：レシピ・和音ループ・モジュール・パルス・主旋律
 
 - ユーザーの声：「短め、にしてもまだ単調に続く。もっと変化をつけるか、シンプルな主旋律をつけるか、ミニマルミュージックの作り方をもっとマスターして」「有名なミニマル・ミュージックを参考にかっこよく」。v14 は 1 つの和音と 1 つの過程を 2〜6 分保っていて静的すぎた。v15 は、複数の時間の長さで必ず何かが動くようにする。出典（技法だけ。実際のメロディ・和音進行・リズムは写さない）：Glass の和音ループ・Riley「In C」のモジュール・Reich「18人の音楽」のパルスと息づかい（スウェル）・Pärt の tintinnabuli・Adams・Frahm・Floating Points。
 - `SongPlan.CURRENT_VER = 15`。Engine.makeSource が ver>=15 で `Stream10Renderer(..., v14, v15)`、Plan10 に `v15`（v15 は v14 も true）。**v14 以前の再生は変えない**：変更はすべて `if (v15)`／`sec15 == null` のとき 1 を返す関数（`kick15`・`bass15`・`stab15`・`perc15`・`percStep15`・`useCell14`）と、`swing` を `swingBase0 + swingAdd15` にした（v14 以前は +0f）だけ。Sec14 の和音ループ（`loopPc`）も null なら v14 の動き。新しい乱数は場面ごとの `Random(mix(seed xor 0x15A1L, フレーズ))` だけ（v14 の `rr` の引き方は変えない）。
