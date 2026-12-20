@@ -41,7 +41,7 @@ object AiDj {
      * v13：AI は「好みの分析」と「新しい素材の創造」にだけ使う（文字での要望は受けつけない）。
      * v12 以前の流れでは、むかしの方向づけ（約 3〜5 分ごと）を残してある。
      */
-    fun tick(np: NowPlaying, r: Stream10Renderer) {
+    fun tick(np: NowPlaying, r: DjLive) {
         if (np.ver >= 13) {
             tick13(np, r)
             return
@@ -62,14 +62,14 @@ object AiDj {
     }
 
     /** 評価・⏭ のあと（前の呼び出しから 20 秒以上あいていれば）。heavy なら良いモデルを使う。v13 では何もしない */
-    fun request(np: NowPlaying, r: Stream10Renderer, heavy: Boolean = false) {
+    fun request(np: NowPlaying, r: DjLive, heavy: Boolean = false) {
         if (np.ver >= 13) return
         if (!Prefs.aiOn || busy) return
         if (System.currentTimeMillis() - lastMs < 20_000L) return
         call(np, r, heavy)
     }
 
-    private fun call(np: NowPlaying, r: Stream10Renderer, heavy: Boolean = false, planning: Boolean = false) {
+    private fun call(np: NowPlaying, r: DjLive, heavy: Boolean = false, planning: Boolean = false) {
         val key = Prefs.aiKey
         if (key.isEmpty()) {
             status.value = "NO API KEY"
@@ -111,7 +111,7 @@ object AiDj {
     }
 
     // ---- v13：好みの分析・新しい素材の創造 ----
-    @Volatile private var liveR: Stream10Renderer? = null
+    @Volatile private var liveR: DjLive? = null
     @Volatile private var lastCheck = 0L
     @Volatile private var retryAt = 0L
     @Volatile private var nextGapMin = 20f + Random.nextInt(21)
@@ -128,8 +128,12 @@ object AiDj {
         }
     }
 
-    private fun tick13(np: NowPlaying, r: Stream10Renderer) {
+    /** いま流れている版（v18 では、素材づくり・好みの分析の説明が v18 用になる） */
+    @Volatile private var curVer = 0
+
+    private fun tick13(np: NowPlaying, r: DjLive) {
         liveR = r
+        curVer = np.ver
         r.syncAi()
         stepSet(r)
         stepArc(r)
@@ -262,7 +266,7 @@ object AiDj {
     }
 
     /** セット案の道しるべを、時間が来たら 1 つずつ やさしく流れに渡す（ふつうの方向づけ `d` と同じ形でログに入る。おまかせのときだけムードが動く） */
-    private fun stepArc(r: Stream10Renderer) {
+    private fun stepArc(r: DjLive) {
         val a = arc ?: return
         val pos = Learn.listenMinutes() - arcStartListen
         var idx = -1
@@ -565,7 +569,7 @@ object AiDj {
     }
 
     /** セット案：決めた時間ごとに、味とムードの目標を 1 つずつ流れに渡す（ふつうの方向づけと同じ形で、ログに入る） */
-    private fun stepSet(r: Stream10Renderer) {
+    private fun stepSet(r: DjLive) {
         val s = activeSet ?: return
         val now = System.currentTimeMillis()
         if (now < setNextAt) return
@@ -588,7 +592,21 @@ object AiDj {
         setStep++
     }
 
+    /** v18 の音のデザインの一覧（キック W・ランブル V・ベース A・パーカッション E・フック J・雰囲気 I と、AI の素材） */
+    private fun catalogue18(): JSONArray {
+        val a = JSONArray()
+        for (i in Dsg18.kickEn.indices) a.put("W$i " + Dsg18.kickEn[i] + " / " + Dsg18.kickJa[i] + " (kick)")
+        for (i in Dsg18.rumEn.indices) a.put("V$i " + Dsg18.rumEn[i] + " / " + Dsg18.rumJa[i] + " (rumble)")
+        for (i in Dsg18.bassEn.indices) a.put("A$i " + Dsg18.bassEn[i] + " / " + Dsg18.bassJa[i] + " (bass)")
+        for (i in Dsg18.percEn.indices) a.put("E$i " + Dsg18.percEn[i] + " / " + Dsg18.percJa[i] + " (percussion character)")
+        for (i in 0 until Hk18.N) a.put("J$i " + Hk18.en[i] + " / " + Hk18.ja[i] + " (hook)")
+        for (i in Dsg18.atmoEn.indices) a.put("I$i " + Dsg18.atmoEn[i] + " / " + Dsg18.atmoJa[i] + " (atmosphere)")
+        for (x in AiLib.designs()) a.put(x.key + " " + x.name + " / " + x.ja + " (AI made " + x.type + ")")
+        return a
+    }
+
     private fun catalogue(): JSONArray {
+        if (curVer >= 18) return catalogue18()
         val a = JSONArray()
         for (i in Fl10.kickJa.indices) a.put("K$i " + Fl10.kickEn[i] + " / " + Fl10.kickJa[i])
         for (i in Fl10.bassJa.indices) a.put("B$i " + Fl10.bassEn[i] + " / " + Fl10.bassJa[i])
@@ -613,11 +631,46 @@ object AiDj {
         for (i in 0 until Fl10.N) fl.put(Fl10.ids[i] + " = " + Fl10.ja[i])
         o.put("flavours", fl)
         if (AiTaste.summary.isNotEmpty()) o.put("previousSummary", AiTaste.summary)
-        o.put("instruction", TASTE_INSTR)
+        o.put("instruction", if (curVer >= 18) TASTE_INSTR18 else TASTE_INSTR)
+        return o.toString()
+    }
+
+    /** v18：素材づくりの質問（フックのパターンとパーカッションのループだけ） */
+    private fun buildMakePrompt18(): String {
+        val o = JSONObject()
+        o.put("task", "create_new_material")
+        o.put("context", Ctx.label(Ctx.now()))
+        val t = JSONObject()
+        t.put("summary", AiTaste.summary)
+        t.put("explore", JSONArray(AiTaste.explore))
+        val sm = Learn.summary()
+        t.put("likes", JSONArray(sm.first))
+        t.put("dislikes", JSONArray(sm.second))
+        o.put("taste", t)
+        val have = JSONArray()
+        for (x in AiLib.all()) have.put(x.type + ":" + x.name)
+        o.put("alreadyInLibrary", have)
+        val cat = JSONObject()
+        val hs = JSONArray()
+        for (i in 0 until Hk18.N) hs.put("voice $i " + Hk18.en[i])
+        cat.put("hookVoices", hs)
+        val ds = JSONArray()
+        for (i in Hk18.delayEn.indices) ds.put("delay $i " + Hk18.delayEn[i])
+        cat.put("delayTypes", ds)
+        val ps = JSONArray()
+        for (i in Dsg18.percEn.indices) ps.put(Dsg18.percEn[i] + " patterns=" + Dsg18.percPats[i].size)
+        cat.put("percussionCharacters", ps)
+        cat.put("hookNoteOffsets", "0,1,3,5,7,12 (semitones above the key root; only these)")
+        o.put("catalogue", cat)
+        val fl = JSONArray()
+        for (i in 0 until Fl10.N) fl.put(Fl10.ids[i])
+        o.put("flavourIds", fl)
+        o.put("instruction", MAKE_INSTR18)
         return o.toString()
     }
 
     private fun buildMakePrompt(): String {
+        if (curVer >= 18) return buildMakePrompt18()
         val o = JSONObject()
         o.put("task", "create_new_material")
         o.put("context", Ctx.label(Ctx.now()))
@@ -698,6 +751,36 @@ object AiDj {
             "Optionally also return \"pairBias\":{\"<designKey>+<designKey>\":0.5-1.6} for good or bad combinations (kick+bass, bass+stab, or two percussion keys, e.g. \"K3+B2\"), " +
             "and \"contextHints\":{\"morning|day|evening|night|lateNight|weekday|weekend\":{\"flavourBias\":{...},\"moodHints\":{...},\"designBias\":{...}}} only where the history shows a time-of-day or weekday/weekend pattern. " +
             "1.0 is neutral. Be gentle: stay near 1.0 unless the evidence is strong, never contradict explicit design ratings, and include only keys you have evidence for. No other text."
+
+    private const val TASTE_INSTR18 =
+        "You analyse the taste of a listener of an endless dark minimal techno DJ-set generator (cohesive 5-8 minute tracks, each with one hook, one percussion character, one kick/rumble/bass design). " +
+            "ratingHistory is newest first: each entry has target (a design key from designCatalogue, OVERALL or SKIP), value (+1 like, -1 dislike), " +
+            "the combo that was playing (designs, mood, bpm) and minutesAgoListened. OVERALL is a soft signal and SKIP is a tiny negative one. " +
+            "Learn mainly which HOOK types (J: dub stab, hypnotic sequence, metal ping, dark arp), kick designs (W), rumble designs (V), bass designs (A), percussion characters (E) and tempo the listener likes. " +
+            "Reply with ONLY one JSON object with exactly these keys: " +
+            "{\"summary\":\"2-4 short lines of simple Japanese separated by newline, what the listener seems to like and dislike\"," +
+            "\"designBias\":{\"<key from designCatalogue>\":0.5-1.8}," +
+            "\"flavourBias\":{}," +
+            "\"moodHints\":{\"focus|groove|chill|deep\":0.5-1.8}," +
+            "\"bpmPref\":{\"slow|midLow|midHigh|fast\":0.5-1.8}," +
+            "\"densityPref\":{\"sparse|mid|full\":0.5-1.8}," +
+            "\"explore\":[\"up to 5 short Japanese ideas of what to try next\"]}. " +
+            "Entries whose target starts with IMPLICIT: are weak behavioural signals (skipfast = pressed NEXT within 30 seconds, vollow = volume lowered, pause, resume = came back after a pause, longlisten = listened 5+ minutes to the same combination) and count much less than explicit ratings. " +
+            "Every entry has a context (weekday or weekend, and time of day). localPairScores shows combinations the app already learned. " +
+            "Optionally also return \"pairBias\":{\"<designKey>+<designKey>\":0.5-1.6} for good or bad combinations (kick+bass or bass+hook, e.g. \"W1+A2\"), " +
+            "and \"contextHints\":{\"morning|day|evening|night|lateNight|weekday|weekend\":{\"moodHints\":{...},\"designBias\":{...}}} only where the history shows a time-of-day or weekday/weekend pattern. " +
+            "1.0 is neutral. Be gentle: stay near 1.0 unless the evidence is strong, never contradict explicit design ratings, and include only keys you have evidence for. No other text."
+
+    private const val MAKE_INSTR18 =
+        "Invent NEW material for a dark minimal techno DJ-set generator (think Basic Channel dub, Donato Dozzy, Mike Parker, Sandwell District, Rrose; imitate moods only). " +
+            "Each track has a small fixed palette: kick + rumble, one-note bass, hats, ONE percussion loop and ONE hook with a tempo-synced delay. The harmony is static (one key, one chord or a single-note pedal). " +
+            "You may invent only two kinds of items. Keep patterns sparse, groovy and hypnotic: 2-6 hook hits per bar, never a tune. " +
+            "Reply with ONLY one JSON object: {\"items\":[2 to 5 items],\"setIdea\":{...}}. Item shapes: " +
+            "hook {\"type\":\"hook\",\"name\":\"<=12 ASCII capitals\",\"ja\":\"<=12 chars Japanese name\",\"voice\":0-3 (0 dub chord stab, 1 hypnotic FM sequence, 2 metal ping, 3 dark arp),\"steps\":[16 velocities 0-127, 2-6 hits],\"notes\":[16 semitone offsets above the key root, each ONLY one of 0,1,3,5,7,12 (1 is a dark b2 tension, 3 a minor third)],\"delay\":0|1|2 (0 dotted 1/8, 1 straight 1/8, 2 dotted 1/4)}; " +
+            "percussion {\"type\":\"perc\",\"name\",\"ja\",\"kind\":0-13 (3 shaker, 4 tom, 6 metal, 8 bell, 9 conga, 10 hand, 11 wood, 12 tick, 13 brush; the app maps it to ride / shaker / tuned tom / metal ping),\"steps\":[16 velocities 0-127] OR \"euclid\":{\"k\":1-9,\"n\":8|16,\"rot\":0-15},\"decay\":0.6-1.6,\"pitch\":0.7-1.5,\"tone\":0.7-1.4}. " +
+            "Optional setIdea: {\"name\",\"ja\",\"steps\":[{\"flavour\":\"<any id from flavourIds>\",\"mood\":\"focus|groove|chill|deep\",\"minutes\":3-12}]} with 2-6 steps, about 20-30 minutes in total (the mood is what counts). " +
+            "You may make two close variants of one idea for an A/B audition: give both items the same short \"group\" string and \"variant\":\"A\" or \"B\" (at most 2 pairs per reply); the better-liked one is kept. " +
+            "Keep every value inside its range; omit a parameter to leave it at its base value. No other text."
 
     private const val MAKE_INSTR =
         "Invent NEW material for a calm DARK minimal techno BGM generator (no melodies, no lead sounds). The style is dark, hypnotic minimal / deep techno (think Mike Parker, Donato Dozzy, Rrose, Sandwell District, Basic Channel dub, late-night Villalobos; imitate moods only). Keep it dark but crisp, never muddy: transients stay tight, the tone is low and dark. Prefer minor, Phrygian or Aeolian colours; chords are minor, m(add11), m7 without 9th, sus2/sus4 or fifths and fourths in a low register (about C2-C4, nothing bright above C5; no major thirds, no major 7ths). Dissonance only rarely and on purpose (a b2 or a tritone). Hats and shakers are low in level and a little low in tone; kicks are deep, round or rumbling; basses are sub or deep rolling; stabs are low dub chords. Recipes now include HYPNOTIC LOOP, TUNNEL, DRONE TECHNO and LATE NIGHT. Tempo 120-128 BPM. Make fresh small variations of the patterns and sound parameters in the catalogue, " +
@@ -1123,7 +1206,7 @@ object AiDj {
             'B' -> n in Fl10.bassJa.indices
             'S' -> n in Fl10.stabJa.indices
             'P' -> n in Fl10.kindJa.indices
-            else -> false
+            else -> Dsg18.hasKey(k)
         }
     }
 }

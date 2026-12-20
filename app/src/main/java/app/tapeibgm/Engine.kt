@@ -87,7 +87,7 @@ object Engine {
 
     /** 試し聴き中の音（「K3」など）。なければ空 */
     val previewKey = MutableStateFlow("")
-    @Volatile private var pv: PreviewPlayer? = null
+    @Volatile private var pv: PvSrc? = null
     @Volatile private var pvTarget = 1f
 
     /** 設定の「試し聴き」：その音だけを 2 小節鳴らし、流れは小さく下げる。もう一度押すと止まる（流れの乱数・状態には触れない） */
@@ -99,8 +99,14 @@ object Engine {
         if (!running) return
         val st = _state.value
         val tonic = live?.previewTonic() ?: 9
-        val built = Preview10.build(key, if (st.bpm > 0) st.bpm else 122, tonic) ?: return
-        pv = PreviewPlayer(built.first, built.second)
+        val pbpm = if (st.bpm > 0) st.bpm else 124
+        if (Preview18.isKey(key)) {
+            val b18 = Preview18.build(key, pbpm, tonic) ?: return
+            pv = PreviewPlayer18(b18.first, b18.second)
+        } else {
+            val built = Preview10.build(key, pbpm, tonic) ?: return
+            pv = PreviewPlayer(built.first, built.second)
+        }
         pvTarget = 0.15f
         previewKey.value = key
     }
@@ -139,7 +145,7 @@ object Engine {
     private val NO_BANDS = FloatArray(24)
 
     /** いま画面に出している v10 の流れ（評価・指示の宛先） */
-    @Volatile private var live: Stream10Renderer? = null
+    @Volatile private var live: DjLive? = null
     private const val B = 1024
 
     fun attach(ctx: Context) {
@@ -180,7 +186,8 @@ object Engine {
     }
 
     private fun makeSource(seed: Long, ver: Int, seg: Int, mask: Long): Source =
-        if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12, ver >= 13, ver >= 14, ver >= 15, ver >= 16, ver >= 17)
+        if (ver >= 18) Stream18Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg))
+        else if (ver >= 10) Stream10Renderer(seed, seg, mask, Prefs.favLog(seed, ver, seg), ver >= 11, ver >= 12, ver >= 13, ver >= 14, ver >= 15, ver >= 16, ver >= 17)
         else if (ver >= 9) Stream9Renderer(seed, seg, mask)
         else if (ver >= 8) Stream8Renderer(seed, seg, mask)
         else if (ver >= 7) Stream7Renderer(seed, seg, mask)
@@ -228,14 +235,14 @@ object Engine {
     }
 
     // ---- v10：評価（好みの学習）----
-    private fun pushBias(c: Stream10Renderer, rid: Int, swap: ArrayList<String>?) {
+    private fun pushBias(c: DjLive, rid: Int, swap: ArrayList<String>?) {
         val d = Learn.snapshotDir(_state.value.ver >= 13)
         d.rid = rid
         d.sw = swap
         c.queue(d)
     }
 
-    private fun onSkipped(c: Stream10Renderer) {
+    private fun onSkipped(c: DjLive) {
         if (_state.value.ver >= 13 && Learn.comboMinutes() < 0.5f) Learn.implicit("skipfast", _state.value)
         val rid = Learn.skip(Learn.snapOf(_state.value))
         pushBias(c, rid, null)
@@ -356,7 +363,7 @@ object Engine {
         return if (f < 0f) 0f else if (f > 1f) 1f else f
     }
 
-    private fun v11Tick(l: Stream10Renderer) {
+    private fun v11Tick(l: DjLive) {
         l.setSleepLeft(sleepFrac())
         val se = sleepEnd.value
         if (se > 0L && Prefs.request == 0 && autoSleepFor != se && se - SystemClock.elapsedRealtime() < 10 * 60_000L) {
@@ -540,7 +547,7 @@ object Engine {
                     }
                     skipReq = false
                     cur = c
-                } else if (skipReq && !hasPending && nxt == null && c is Stream10Renderer) {
+                } else if (skipReq && !hasPending && nxt == null && c is DjLive) {
                     // v10：⏭ は「いま変える」。弱いマイナスとして好みにも記録し、AI にも知らせる
                     c.nudge()
                     skipReq = false
@@ -646,7 +653,7 @@ object Engine {
                     val show = if (nxt != null && fadePos > fadeTotal / 2) nxt else cur
                     if (show != null) {
                         _state.value = show.snapshot(wantPlay, NO_BANDS)
-                        val l10 = show as? Stream10Renderer
+                        val l10 = show as? DjLive
                         live = l10
                         if (l10 != null && wantPlay) {
                             Learn.tick(2f * B / SR / 60f)

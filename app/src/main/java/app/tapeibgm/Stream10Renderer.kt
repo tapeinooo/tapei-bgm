@@ -1201,7 +1201,7 @@ private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f, 4f)
 class Stream10Renderer(
     val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
     private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false, private val v16: Boolean = false, private val v17: Boolean = false
-) : Source {
+) : DjLive {
     private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15, v16, v17)
     private val announced = HashSet<Int>()
     private var aiRev = -1
@@ -1223,7 +1223,7 @@ class Stream10Renderer(
     private val pool15 = Pool15()
 
     /** 層ごとの音の強さ（0〜1）。0=キック 1=ベース 2=和音 3=ネタ 4〜=パーカッション（種類順）。ブロックごとに下がり、鳴ったときに上がる */
-    val lv = FloatArray(24)
+    override val lv = FloatArray(24)
     val slotGain = FloatArray(24) { 1f }
     private var seenSwap = 0
 
@@ -1284,7 +1284,7 @@ class Stream10Renderer(
     }
 
     /** v13：ネタ帳の素材を流れに知らせる（新しいものは追加、消えたものは「使わない」に）。変わったときだけ動く */
-    fun syncAi() {
+    override fun syncAi() {
         if (!v13) return
         val rv = AiLib.rev.value
         if (rv == aiRev) return
@@ -1314,7 +1314,7 @@ class Stream10Renderer(
     }
 
     /** v13：A/B の聴き比べの決着を見る（A も B も鳴らし終わったら、反応のよいほうを残して、もう一方を手放す） */
-    fun auditionCheck() {
+    override fun auditionCheck() {
         if (!v13) return
         val used = plan.usedNums()
         if (used.isEmpty()) return
@@ -1329,16 +1329,16 @@ class Stream10Renderer(
     }
 
     /** キャラクターの反応用の印（2＝好みの更新が届いた） */
-    fun noteAiEvent(ev: Int) {
+    override fun noteAiEvent(ev: Int) {
         plan.noteEvent(ev)
     }
 
     /** ⏭：次のフレーズの区切りで、たくさんの層がまとめて変わる */
-    fun nudge() {
+    override fun nudge() {
         plan.nudge()
     }
 
-    fun queue(d: Dir10) {
+    override fun queue(d: Dir10) {
         plan.queue(d)
     }
 
@@ -1358,17 +1358,17 @@ class Stream10Renderer(
     }
 
     /** v15：設定が変わったとき（次の場面から効く） */
-    fun setStyle15() {
+    override fun setStyle15() {
         if (v15) plan.queue(styleDir())
     }
 
     /** v11：リクエストを選ぶ（次のフレーズの区切りからなめらかに近づく） */
-    fun setRequest(m: Int) {
+    override fun setRequest(m: Int) {
         if (v11) plan.queue(reqDir(m))
     }
 
     /** v11：つまみ。0=もっと静かに 1=もっと動きを 2=テンポ↑ 3=テンポ↓ */
-    fun nudgeReq(n: Int) {
+    override fun nudgeReq(n: Int) {
         if (!v11) return
         val d = Dir10(0, "z")
         d.nz = n
@@ -1376,7 +1376,7 @@ class Stream10Renderer(
     }
 
     /** v11：おまかせで、おやすみタイマーの終わりが近いとき */
-    fun autoSleep() {
+    override fun autoSleep() {
         if (!v11) return
         val d = Dir10(0, "q")
         d.auto = true
@@ -1385,23 +1385,23 @@ class Stream10Renderer(
     }
 
     /** v11：おやすみタイマーの残り（1→0。タイマーがなければ -1） */
-    fun setSleepLeft(f: Float) {
+    override fun setSleepLeft(f: Float) {
         plan.sleepLeft = f
     }
 
-    fun removeRating(rid: Int) {
+    override fun removeRating(rid: Int) {
         plan.removeRating(rid)
     }
 
-    fun logJson(): String = plan.logJson
+    override fun logJson(): String = plan.logJson
 
-    fun aiIntent(): String = plan.aiIntent
+    override fun aiIntent(): String = plan.aiIntent
 
     /** 苦手にした音を、すぐ少し小さくする（次のフレーズの区切りで入れ替わる） */
     /** 試し聴き用：いまのキーの主音 */
-    fun previewTonic(): Int = plan.tonic
+    override fun previewTonic(): Int = plan.tonic
 
-    fun duck(slot: Int, g: Float) {
+    override fun duck(slot: Int, g: Float) {
         if (slot in 0 until 24) slotGain[slot] = g
     }
 
@@ -1627,7 +1627,7 @@ class Stream10Renderer(
  * 試し聴き用の小さな再生機。流れとは別の声（Kick10 など）を持ち、あらかじめ作った演奏データを鳴らすだけ。
  * 音を作る計算は流れと同じ声のコード。render では新しいものを作らない。
  */
-class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
+class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) : PvSrc {
     private val kick = Kick10()
     private val bass = Bass10()
     private val percs = Array(8) { Perc10(0x2545F491 + it * 7919) }
@@ -1646,7 +1646,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
     private var head = 0
     private var pRound = 0
 
-    val done: Boolean get() = pos >= total + 22050
+    override val done: Boolean get() = pos >= total + 22050
 
     private fun percHit(e: Ev10) {
         var pick = -1
@@ -1673,7 +1673,7 @@ class PreviewPlayer(private val evs: List<Ev10>, private val total: Int) {
         pool15.render(hl, hr, st, a, b)
     }
 
-    fun render(oL: FloatArray, oR: FloatArray, n: Int) {
+    override fun render(oL: FloatArray, oR: FloatArray, n: Int) {
         kb.fill(0f, 0, n)
         bb.fill(0f, 0, n)
         hl.fill(0f, 0, n)

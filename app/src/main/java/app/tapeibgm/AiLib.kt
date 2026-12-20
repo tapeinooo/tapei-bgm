@@ -136,6 +136,7 @@ object AiLib {
         "harmonicLoop" -> 'L'
         "melody" -> 'Y'
         "moduleSet" -> 'O'
+        "hook" -> 'J'
         else -> 'G'
     }
 
@@ -150,6 +151,7 @@ object AiLib {
         "harmonicLoop" -> "和音ループ"
         "melody" -> "主旋律"
         "moduleSet" -> "モジュール集"
+        "hook" -> "フック"
         else -> "セット"
     }
 
@@ -395,7 +397,7 @@ object AiLib {
             'Y' -> n in 0..3
             'Z' -> n in 0 until Rec15.N
             'Q' -> n in 0 until Rec17.N
-            else -> false
+            else -> Dsg18.hasKey(k)
         }
     }
 
@@ -422,6 +424,7 @@ object AiLib {
         "stab" -> floatArrayOf(1200f, 0.08f, 0.05f, 0.2f)
         "cell" -> floatArrayOf(3f)
         "process" -> floatArrayOf(4f, 8f)
+        "hook" -> floatArrayOf(0f)
         else -> floatArrayOf(0.6f, 0.7f, 0.7f)
     }
 
@@ -431,6 +434,7 @@ object AiLib {
         "stab" -> floatArrayOf(4800f, 0.4f, 0.25f, 0.65f)
         "cell" -> floatArrayOf(16f)
         "process" -> floatArrayOf(8f, 22f)
+        "hook" -> floatArrayOf(2f)
         else -> floatArrayOf(1.6f, 1.5f, 1.4f)
     }
 
@@ -441,6 +445,7 @@ object AiLib {
         "stab" -> arrayOf("top", "decay", "fade", "q")
         "cell" -> arrayOf("cycle")
         "process" -> arrayOf("stepBars", "sectionPhrases")
+        "hook" -> arrayOf("delay")
         else -> arrayOf("decay", "pitch", "tone")
     }
 
@@ -450,6 +455,7 @@ object AiLib {
         "stab" -> floatArrayOf(Fl10.sTop[b], Fl10.sDec[b], Fl10.sFd[b], Fl10.sQ[b])
         "cell" -> floatArrayOf(16f)
         "process" -> floatArrayOf(8f, 14f)
+        "hook" -> floatArrayOf(0f)
         else -> floatArrayOf(1f, 1f, 1f)
     }
 
@@ -571,6 +577,7 @@ object AiLib {
             "perc" -> 13
             "cell" -> 7
             "process" -> 4
+            "hook" -> 3
             else -> return null
         }
         val b = base.coerceIn(0, maxBase)
@@ -614,12 +621,23 @@ object AiLib {
             val cap = when (type) {
                 "bass" -> 12
                 "stab" -> 8
+                "hook" -> 6
                 else -> maxHitsOf(b)
             }
             thin(a, cap)
             var any = false
             for (x in a) if (x > 0) any = true
             if (any) pt = a
+        }
+        if (type == "hook") {
+            // v18：フック。16 ステップの強さ（2〜6 音）と、根音からの半音（0・1・3・5・7・12 だけ）。base=声 0〜3・p[0]=ディレイの種類 0〜2
+            if (pt == null) return null
+            var hits = 0
+            for (x in pt) if (x > 0) hits++
+            if (hits < 2) return null
+            val hn = IntArray(16) { i -> Hk18.snapOff(if (nt != null && i < nt.size) nt[i] else 0) }
+            pp[0] = Math.round(pp[0]).toFloat()
+            return AiItem(num, type, nm, jn, b, pt, hn, null, pp, null, born)
         }
         var nn: IntArray? = null
         if (type == "bass" && pt != null) {
@@ -707,7 +725,7 @@ object AiLib {
                     out.add(x15)
                     continue
                 }
-                if (type != "kick" && type != "bass" && type != "stab" && type != "perc" && type != "cell" && type != "process" && type != "chordCycle") continue
+                if (type != "kick" && type != "bass" && type != "stab" && type != "perc" && type != "cell" && type != "process" && type != "chordCycle" && type != "hook") continue
                 if (type == "chordCycle") {
                     val ca = j.optJSONArray("chords")
                     val cst = ArrayList<IntArray>()
@@ -723,6 +741,7 @@ object AiLib {
                 }
                 var base = j.optInt("base", j.optInt("kind", 0))
                 if (type == "cell") base = j.optInt("timbre", base)
+                if (type == "hook") base = j.optInt("voice", base)
                 if (type == "process") {
                     val pi = Cel14.pEn.indexOfFirst { it.equals(j.optString("process", ""), ignoreCase = true) || it.replace("/", "").equals(j.optString("process", ""), ignoreCase = true) }
                     base = if (pi >= 0) pi else j.optInt("process", base)

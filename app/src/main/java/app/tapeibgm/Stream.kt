@@ -886,6 +886,7 @@ object StreamGen {
 
     /** 再生前の表示用 */
     fun preview(seed: Long, k: Int, mask: Long, ver: Int = 3): NowPlaying {
+        if (ver >= 18) return Stream18.preview(seed, k, mask)
         if (ver >= 10) return Stream10.preview(seed, k, mask, ver >= 11, ver >= 12, ver >= 13, ver >= 14, ver >= 15, ver >= 16, ver >= 17)
         if (ver >= 9) return Stream9.preview(seed, k, mask)
         if (ver >= 8) return Stream8.preview(seed, k, mask)

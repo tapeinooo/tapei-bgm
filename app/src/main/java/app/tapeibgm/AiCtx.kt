@@ -35,9 +35,9 @@ object Ctx {
 
 /** 組み合わせ（ペア）の目印。「~K3+B2」のように、種類順（K・B・S・P）に並べる */
 internal fun typeOrd10(k: String): Int = when (k.firstOrNull()) {
-    'K' -> 0
-    'B' -> 1
-    'S' -> 2
+    'K', 'W' -> 0
+    'B', 'A' -> 1
+    'S', 'J' -> 2
     'M', 'C', 'X', 'H', 'L', 'Y', 'Z', 'Q' -> 4
     else -> 3
 }

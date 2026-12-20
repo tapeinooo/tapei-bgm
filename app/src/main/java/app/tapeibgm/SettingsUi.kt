@@ -93,7 +93,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     var length by remember { mutableIntStateOf(Prefs.songLength) }
     var melodyOn by remember { mutableStateOf(Prefs.melodyOn) }
     var sceneLen by remember { mutableIntStateOf(Prefs.sceneLen) }
-    var recMask by remember { mutableIntStateOf(Prefs.recipeMask17) }
+    var hookMask by remember { mutableIntStateOf(Prefs.hookMask18) }
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
     var vol by remember { mutableFloatStateOf(Prefs.volume) }
@@ -257,17 +257,17 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
 
                     PxPanel("主旋律", accent = Pal.Mint) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("ゆっくりした主旋律を入れる", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text("フックを少しメロディックにする", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
                             PxSwitch(melodyOn) {
                                 melodyOn = it
                                 Prefs.melodyOn = it
                                 Engine.styleChanged15()
                             }
                         }
-                        Hint("次の場面から効きます。オフでも、メロディが中心のレシピ（TINTINNABULI・SPIRITUAL LOOP）は、先導の声だけ抜いて流れます。")
+                        Hint("次のトラックから効きます。オンだと、フックの音が 2〜4 音になります（オフは 1〜3 音）。大きなメロディは入れません。")
                     }
 
-                    PxPanel("場面の長さ", accent = Pal.Amber) {
+                    PxPanel("場面の長さ（トラックの長さ）", accent = Pal.Amber) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val sl = listOf("短め", "ふつう", "長め")
                             for (i in sl.indices) {
@@ -278,65 +278,25 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                                 }
                             }
                         }
-                        Hint("短め＝約45〜90秒、ふつう＝約1.5〜2.5分、長め＝約3〜4分ごとに、新しい場面になります。")
+                        Hint("1 つのトラックの長さ：短め＝約4分、ふつう＝約6分、長め＝約8分。トラックの間は 16〜32 小節かけて DJ のようにつなぎます。次のトラックから効きます。")
                     }
 
-                    PxPanel("レシピ（ダーク・ミニマルテクノ）", accent = Pal.Purple) {
-                        for (rr in 0 until Rec16.NT step 2) {
+                    PxPanel("フックの種類（ダーク・ミニマルテクノ）", accent = Pal.Purple) {
+                        for (rr in 0 until Hk18.N step 2) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (k in rr until minOf(rr + 2, Rec16.NT)) {
-                                    PxChip(Rec16.en[k] + " " + Rec16.ja[k], ((recMask shr k) and 1) == 1, Pal.Purple, Modifier.weight(1f), true) {
-                                        val nm = recMask xor (1 shl k)
-                                        if ((nm and 0x3FF) != 0) {
-                                            recMask = nm
-                                            Prefs.recipeMask17 = nm
+                                for (k in rr until minOf(rr + 2, Hk18.N)) {
+                                    PxChip(Hk18.en[k] + " " + Hk18.ja[k], ((hookMask shr k) and 1) == 1, Pal.Purple, Modifier.weight(1f), true) {
+                                        val nm = hookMask xor (1 shl k)
+                                        if ((nm and 0xF) != 0) {
+                                            hookMask = nm
+                                            Prefs.hookMask18 = nm
                                             Engine.styleChanged15()
                                         }
                                     }
                                 }
                             }
                         }
-                        for (rr in 0 until Rec17.NNEW step 2) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (j in rr until minOf(rr + 2, Rec17.NNEW)) {
-                                    val k = Rec17.NEW0 + j
-                                    PxChip(Rec17.en[k] + " " + Rec17.ja[k], ((recMask shr k) and 1) == 1, Pal.Purple, Modifier.weight(1f), true) {
-                                        val nm = recMask xor (1 shl k)
-                                        if ((nm and 0x3C003FF) != 0) {
-                                            recMask = nm
-                                            Prefs.recipeMask17 = nm
-                                            Engine.styleChanged15()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Hint("ミニマルテクノが主役です。キック・ハット・ベースのグルーヴはいつも鳴り、ミニマル・ミュージックの「作り方」（フェーズ・パルス・加法・モジュール・ビート置き換えなど）をテクノの編曲として使います。実際の曲のメロディはコピーしません。オンのものから選びます。次の場面から効きます。v17 は暗いミニマルテクノ：和音は低くて暗く、ハットは控えめ、新しい「催眠ループ・トンネル・ドローン・レイトナイト」もここで切り替えられます。")
-                    }
-
-                    PxPanel("インタールード", accent = Pal.Amber) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("ときどき短い間奏（16〜32小節）を入れる", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            PxSwitch(((recMask shr Rec16.NT) and 0xFFF) != 0) {
-                                val nm = if (it) (recMask or (0xFFF shl Rec16.NT)) else (recMask and (0xFFF shl Rec16.NT).inv())
-                                recMask = nm
-                                Prefs.recipeMask17 = nm
-                                Engine.styleChanged15()
-                            }
-                        }
-                        for (rr in Rec16.NT until Rec16.N step 2) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (k in rr until minOf(rr + 2, Rec16.N)) {
-                                    PxChip(Rec15.en[k - Rec16.NT] + " " + Rec15.ja[k - Rec16.NT], ((recMask shr k) and 1) == 1, Pal.Amber, Modifier.weight(1f), true) {
-                                        val nm = recMask xor (1 shl k)
-                                        recMask = nm
-                                        Prefs.recipeMask17 = nm
-                                        Engine.styleChanged15()
-                                    }
-                                }
-                            }
-                        }
-                        Hint("昔のレシピ（ほぼドラムなし）は、初期はオフです。オンにすると、場面のあいだにまれに入り、やわらかいキックの上かドラムなしで鳴ります。")
+                        Hint("1 つのトラックには、フック（トラックの顔）が 1 つだけ入ります。オンのものから選びます。キック・ランブル・ベース・ハット・パーカッションの小さな決まった音だけで、足す・引くとゆっくりした変化で進みます。次のトラックから効きます。")
                     }
 
                     PxPanel("むかしの曲", accent = Pal.Muted) {

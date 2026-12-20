@@ -242,6 +242,11 @@ object Prefs {
         get() = p().getInt("recipeMask16", 0x3FF) and 0x3FFFFF
         set(v) = p().edit().putInt("recipeMask16", v and 0x3FFFFF).apply()
 
+    /** v18：使うフックの種類（ビット 0=DUB STAB 1=HYPNOTIC SEQ 2=METAL PING 3=DARK ARP。初期は全部オン） */
+    var hookMask18: Int
+        get() = p().getInt("hookMask18", 0xF) and 0xF
+        set(v) = p().edit().putInt("hookMask18", if ((v and 0xF) == 0) 0xF else (v and 0xF)).apply()
+
     /** v17：使うレシピ（26 ビット。0〜9=テクノ・10〜21=インタールード・22〜25=暗い新しいレシピ）。初めて開くときは v16 の選びを引き継ぎ、新しい 4 つはオン */
     var recipeMask17: Int
         get() = if (p().contains("recipeMask17")) p().getInt("recipeMask17", 0x3C003FF) and 0x3FFFFFF else (recipeMask16 or 0x3C00000)

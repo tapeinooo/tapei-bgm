@@ -106,6 +106,12 @@ object PixText {
         'U' -> "PULSE"
         'N' -> "FX"
         'M', 'C' -> if (l.id == 9001) "CELL 2" else "CELL"
+        'W' -> "KICK"
+        'V' -> "RUMBLE"
+        'A' -> "BASS"
+        'E' -> "PERC"
+        'J' -> "HOOK"
+        'I' -> "ATMO"
         else -> l.en
     }
 
