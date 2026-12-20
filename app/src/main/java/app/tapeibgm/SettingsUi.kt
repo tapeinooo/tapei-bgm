@@ -93,7 +93,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     var length by remember { mutableIntStateOf(Prefs.songLength) }
     var melodyOn by remember { mutableStateOf(Prefs.melodyOn) }
     var sceneLen by remember { mutableIntStateOf(Prefs.sceneLen) }
-    var recMask by remember { mutableIntStateOf(Prefs.recipeMask16) }
+    var recMask by remember { mutableIntStateOf(Prefs.recipeMask17) }
     var xfade by remember { mutableStateOf(Prefs.crossfade) }
     var sleepMin by remember { mutableIntStateOf(Prefs.sleepMinutes) }
     var vol by remember { mutableFloatStateOf(Prefs.volume) }
@@ -281,7 +281,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         Hint("短め＝約45〜90秒、ふつう＝約1.5〜2.5分、長め＝約3〜4分ごとに、新しい場面になります。")
                     }
 
-                    PxPanel("レシピ（ミニマルテクノ）", accent = Pal.Purple) {
+                    PxPanel("レシピ（ダーク・ミニマルテクノ）", accent = Pal.Purple) {
                         for (rr in 0 until Rec16.NT step 2) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (k in rr until minOf(rr + 2, Rec16.NT)) {
@@ -289,23 +289,38 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                                         val nm = recMask xor (1 shl k)
                                         if ((nm and 0x3FF) != 0) {
                                             recMask = nm
-                                            Prefs.recipeMask16 = nm
+                                            Prefs.recipeMask17 = nm
                                             Engine.styleChanged15()
                                         }
                                     }
                                 }
                             }
                         }
-                        Hint("ミニマルテクノが主役です。キック・ハット・ベースのグルーヴはいつも鳴り、ミニマル・ミュージックの「作り方」（フェーズ・パルス・加法・モジュール・ビート置き換えなど）をテクノの編曲として使います。実際の曲のメロディはコピーしません。オンのものから選びます。次の場面から効きます。")
+                        for (rr in 0 until Rec17.NNEW step 2) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (j in rr until minOf(rr + 2, Rec17.NNEW)) {
+                                    val k = Rec17.NEW0 + j
+                                    PxChip(Rec17.en[k] + " " + Rec17.ja[k], ((recMask shr k) and 1) == 1, Pal.Purple, Modifier.weight(1f), true) {
+                                        val nm = recMask xor (1 shl k)
+                                        if ((nm and 0x3C003FF) != 0) {
+                                            recMask = nm
+                                            Prefs.recipeMask17 = nm
+                                            Engine.styleChanged15()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Hint("ミニマルテクノが主役です。キック・ハット・ベースのグルーヴはいつも鳴り、ミニマル・ミュージックの「作り方」（フェーズ・パルス・加法・モジュール・ビート置き換えなど）をテクノの編曲として使います。実際の曲のメロディはコピーしません。オンのものから選びます。次の場面から効きます。v17 は暗いミニマルテクノ：和音は低くて暗く、ハットは控えめ、新しい「催眠ループ・トンネル・ドローン・レイトナイト」もここで切り替えられます。")
                     }
 
                     PxPanel("インタールード", accent = Pal.Amber) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("ときどき短い間奏（16〜32小節）を入れる", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            PxSwitch((recMask shr Rec16.NT) != 0) {
-                                val nm = if (it) (recMask or (0xFFF shl Rec16.NT)) else (recMask and 0x3FF)
+                            PxSwitch(((recMask shr Rec16.NT) and 0xFFF) != 0) {
+                                val nm = if (it) (recMask or (0xFFF shl Rec16.NT)) else (recMask and (0xFFF shl Rec16.NT).inv())
                                 recMask = nm
-                                Prefs.recipeMask16 = nm
+                                Prefs.recipeMask17 = nm
                                 Engine.styleChanged15()
                             }
                         }
@@ -315,7 +330,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                                     PxChip(Rec15.en[k - Rec16.NT] + " " + Rec15.ja[k - Rec16.NT], ((recMask shr k) and 1) == 1, Pal.Amber, Modifier.weight(1f), true) {
                                         val nm = recMask xor (1 shl k)
                                         recMask = nm
-                                        Prefs.recipeMask16 = nm
+                                        Prefs.recipeMask17 = nm
                                         Engine.styleChanged15()
                                     }
                                 }

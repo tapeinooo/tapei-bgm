@@ -27,6 +27,8 @@ object Fl10 {
     val swingBase = floatArrayOf(0.10f, 0.02f, 0.05f, 0.03f, 0.07f, 0.04f, 0.08f, 0.06f)
     val stabPres = floatArrayOf(0.5f, 0.5f, 1.0f, 0.35f, 0.3f, 0.5f, 0.35f, 0.6f)
     val pickWt = floatArrayOf(0.2f, 0.2f, 0.15f, 0.15f, 0.05f, 0.18f, 0.15f, 0.12f)
+    /** v17：ダーク・ミニマル。ディープ・ダブ・ローリング・クリッキー・パーカッシブを多めに（ジャッキング・アシッドは少なめ） */
+    val pickWt17 = floatArrayOf(0.12f, 0.32f, 0.26f, 0.16f, 0.03f, 0.24f, 0.16f, 0.04f)
 
     // キック 0=タイト 1=ディープ 2=まるい 3=クリッキー 4=サブ長め 5=パンチ 6=ブーム 7=ドライ
     val kickAff0 = arrayOf(
@@ -466,7 +468,7 @@ internal fun h10(a: Int, b: Int, c: Int): Float {
 
 private fun clampF(x: Float, lo: Float, hi: Float): Float = if (x < lo) lo else if (x > hi) hi else x
 
-class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false, val v14: Boolean = false, val v15: Boolean = false, val v16: Boolean = false) {
+class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Boolean = false, val v13: Boolean = false, val v14: Boolean = false, val v15: Boolean = false, val v16: Boolean = false, val v17: Boolean = false) {
     private val enabled = ArrayList<Int>()
     var phrase = -1
     var tonic = 9
@@ -613,7 +615,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     @Volatile var sec15: Sec15? = null
     var melodyOn15 = true
     var sceneLen15 = 1
-    var recMask15 = if (v16) 0x3FF else 0xFFF
+    var recMask15 = if (v17) Rec17.DEF else if (v16) 0x3FF else 0xFFF
     private var dirRec15 = -1
     /** v16：インタールードの間隔（テクノの場面が何回続いたか）と、直前の場面のキックの感じ */
     private var sinceInt16 = 0
@@ -788,7 +790,10 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             "m" -> if (v15) {
                 melodyOn15 = d.nz != 0
                 sceneLen15 = d.req.coerceIn(0, 2)
-                if (v16) {
+                if (v17) {
+                    if (d.rc >= 0) recMask15 = d.rc and 0x3FFFFFF
+                    if ((recMask15 and 0x3C003FF) == 0) recMask15 = Rec17.DEF
+                } else if (v16) {
                     if (d.rc >= 0) recMask15 = d.rc and 0x3FFFFF
                     if (recMask15 == 0) recMask15 = 0x3FF
                 } else {
@@ -821,7 +826,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                     dirFlav = f
                     dirFlavUntil = phrase + 10
                 }
-                if (d.bpm > 0f) bpmGoal = clampF(d.bpm, 116f, 129f)
+                if (d.bpm > 0f) bpmGoal = clampF(d.bpm, if (v17) 120f else 116f, if (v17) 128f else 129f)
                 val sl = d.swapLanes
                 if (sl != null) forceSwap.addAll(sl)
                 dirBias.clear()
@@ -852,7 +857,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
                 if (v14) {
                     if (d.pt in 0..4) dirProc = d.pt
                     if (d.sl in 8..22) dirSecLen = d.sl
-                    if (v15 && d.rp in 0 until (if (v16) Rec16.N else Rec15.N) && ((recMask15 shr d.rp) and 1) == 1) dirRec15 = d.rp
+                    if (v15 && d.rp in 0 until (if (v17) Rec17.N else if (v16) Rec16.N else Rec15.N) && ((recMask15 shr d.rp) and 1) == 1) dirRec15 = d.rp
                 }
                 if (v11) {
                     val la = d.la
@@ -899,6 +904,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             'O' -> if (v15) aiO else return
             else -> return
         }
+        if (v17 && Dark17.tooBright(c, item)) return
         aiNums.add(num)
         val ab = if (ty.length > 1) ty[1] else ' '
         val isAb = grp > 0 && (ab == 'A' || ab == 'B')
@@ -1183,7 +1189,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     private fun pickFlavour(r: Random): Int {
         val ps = FloatArray(Fl10.N)
-        for (i in enabled) ps[i] = Fl10.pickWt[i]
+        for (i in enabled) ps[i] = if (v17) Fl10.pickWt17[i] else Fl10.pickWt[i]
         if (v11 && curInit) for (i in enabled) ps[i] *= 0.15f + 3f * cur[Req10.FL + i]
         if (enabled.size > 2) {
             for (h in tgtHist) if (h >= 0) ps[h] = 0f
@@ -1271,6 +1277,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     private fun newKick(r: Random) {
         val kt = if (v12) lowBoost12(mixTab(Fl10.kickAff12)) else mixTab(Fl10.kickAff)
+        if (v17) Dark17.tiltKick(kt)
         val nb = kt.size
         val d = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(kt, aiK) else kt, "K", if (v13) aiK else null), kickHist), aiK, nb)
         pushHist(kickHist, d)
@@ -1300,6 +1307,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
     // ---- ベース ----
     private fun newBass(r: Random, bar0: Int) {
         val bt = if (v12) lowBoost12(mixTab(Fl10.bassAff12)) else mixTab(Fl10.bassAff)
+        if (v17) Dark17.tiltBass(bt)
         val nb = bt.size
         val d0 = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(bt, aiB) else bt, "B", if (v13) aiB else null), bassHist), aiB, nb)
         pushHist(bassHist, d0)
@@ -1355,6 +1363,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         stabOn = forceOn || r.nextFloat() < pres * (0.6f + 0.4f * densTarget)
         stabFrom = bar0
         val st0 = mixTab(Fl10.stabAff)
+        if (v17) Dark17.tiltStab(st0)
         val nb = st0.size
         val d0 = abOverride(pickAvoid(r, applyBias(r, if (v13) withAi(st0, aiS) else st0, "S", if (v13) aiS else null), stabHist), aiS, nb)
         pushHist(stabHist, d0)
@@ -1370,10 +1379,11 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         stabTy = Fl10.sTy[d]
         val iv = (if (ai != null && ai.chord != null) ai.chord else Fl10.sIv[d]) ?: Fl10.sIv[d]
         val rt = 48 + tonic
-        stabChord = IntArray(iv.size)
-        for (k in iv.indices) {
-            var n = rt + 12 + iv[k]
-            while (n > 74) n -= 12
+        val iv17 = if (v17) Dark17.darkIv(iv) else iv
+        stabChord = IntArray(iv17.size)
+        for (k in iv17.indices) {
+            var n = rt + (if (v17) 0 else 12) + iv17[k]
+            while (n > (if (v17) 67 else 74)) n -= 12
             stabChord[k] = n
         }
         stabShift = 0
@@ -1400,6 +1410,10 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         stabFd = (if (sp != null) sp[2] else Fl10.sFd[d]) * (0.8f + r.nextFloat() * 0.4f)
         stabQ = (if (sp != null) sp[3] else Fl10.sQ[d]) * (0.8f + r.nextFloat() * 0.4f)
         stabSend = 0.12f + 0.25f * w[2] + (if (d == 0) 0.08f else 0f)
+        if (v17) {
+            stabTop *= 0.7f
+            stabSend *= 0.75f
+        }
         stabPan = (r.nextFloat() - 0.5f) * 0.5f
         stabSw = 0f
         stabAcc = 1f
@@ -1468,6 +1482,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     private fun newLine(r: Random, bar0: Int, except: Line10?): Line10 {
         val pt0 = mixTab(Fl10.kindAff)
+        if (v17) Dark17.tiltKind(pt0)
         val nbp = pt0.size
         val ps = applyBias(r, if (v13) withAi(pt0, aiP) else pt0, "P", if (v13) aiP else null)
         val use = kindsInUse(except)
@@ -1559,6 +1574,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         val lo = Fl10.bpmLo[target]
         val hi = Fl10.bpmHi[target]
         bpm = lo + r.nextFloat() * (hi - lo)
+        if (v17) bpm = clampF(bpm, 121f, 127f)
         bpmFrom = bpm
         camNum = 1 + r.nextInt(12)
         tonic = Camelot.tonicOf(camNum, true)
@@ -1732,7 +1748,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             4 -> stabSw = clampF(stabSw + (r.nextFloat() - 0.5f) * 0.1f, 0f, 0.12f)
             5 -> stabAcc = 0.7f + r.nextFloat() * 0.4f
             6 -> when (r.nextInt(4)) {
-                0 -> stabTop = clampF(stabTop * (0.8f + r.nextFloat() * 0.4f), 900f, 4800f)
+                0 -> stabTop = clampF(stabTop * (0.8f + r.nextFloat() * 0.4f), 900f, if (v17) 3000f else 4800f)
                 1 -> stabDec = clampF(stabDec * (0.8f + r.nextFloat() * 0.4f), 0.07f, 0.4f)
                 2 -> stabFd = clampF(stabFd * (0.8f + r.nextFloat() * 0.4f), 0.05f, 0.25f)
                 else -> stabQ = clampF(stabQ * (0.8f + r.nextFloat() * 0.4f), 0.25f, 0.7f)
@@ -2008,6 +2024,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             bc += f * ctr[i]
         }
         if (bw > 0f) tb = tb * 0.7f + (bc / bw) * 0.3f
+        if (v17) tb = tb * 0.4f + 124f * 0.6f
         val bj = (r.nextFloat() - 0.5f) * 0.8f
         bpm += (if (v14 && !bnd) bj * 0.25f else bj) + (tb - bpm) * 0.05f
         if (v11) {
@@ -2019,7 +2036,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             if (abs(bpm - bpmGoal) < 0.3f) bpmGoal = -1f
         }
         if (v11) bpm += clampF(clampF(bpm, bpmLo11(), bpmHi11()) - bpm, -1.5f, 1.5f)
-        bpm = clampF(bpm, 116f, 129f)
+        bpm = clampF(bpm, if (v17) 120f else 116f, if (v17) 128f else 129f)
         if (!v11 && p >= densLock && p % 4 == 1) densTarget = weighted(r, applyBias(r, floatArrayOf(0.25f, 0.45f, 0.3f), "D"))
 
         // 味の重みは、3〜5 分ごとに目標が変わり、はっきり動く
@@ -2040,7 +2057,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         normW()
         var sw = 0f
         for (i in 0 until Fl10.N) sw += w[i] * Fl10.swingBase[i]
-        swing = clampF(sw + swBias, 0f, 0.14f)
+        swing = clampF(if (v17) 0.5f * (sw + swBias) else sw + swBias, 0f, 0.14f)
 
         // パーカッション総入れ替えの後半
         if (revoiceLeft > 0) {
@@ -2171,8 +2188,8 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             val pg = s15.prog(b)
             if (v16 && s15.rec16 >= 0) {
                 val rb = b - s15.startBar
-                val tail16 = if (s15.rec16 == 6 || s15.rec16 == 19) s.procText(b) else if (s15.rec16 < Rec16.NT) Gen16.prog(s15, rb) else pg
-                return Rec16.label(s15.rec16) + " · " + cur + " > " + nx + (if (tail16.isNotEmpty()) " · $tail16" else "")
+                val tail16 = if (s15.rec16 == 6 || s15.rec16 == 19) s.procText(b) else if (Rec17.tech(s15.rec16)) Gen16.prog(s15, rb) else pg
+                return Rec17.label(s15.rec16) + " · " + cur + " > " + nx + (if (tail16.isNotEmpty()) " · $tail16" else "")
             }
             val tail = if (s15.rec == 9) s.procText(b) else pg
             return Rec15.label(s15.rec) + " · " + cur + " > " + nx + (if (tail.isNotEmpty()) " · $tail" else "")
@@ -2265,7 +2282,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         // v15：レシピ（乱数は別。v14 までの引き方は変えない）
         val r15 = Random(StreamGen.mix(seed xor 0x15A1L, phrase))
         val dsl15 = dirSecLen
-        val rec15 = if (v16) pickRecipe16(r15, mood) else if (v15) pickRecipe15(r15, mood) else 0
+        val rec15 = if (v17) pickRecipe17(r15, mood) else if (v16) pickRecipe16(r15, mood) else if (v15) pickRecipe15(r15, mood) else 0
 
         // 和声：輪の次の和音（振り子のときは、その次との行き来）
         if (!first && !v15) advanceHarmony14(rr)
@@ -2277,7 +2294,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         s.pcB = (homeTonic + ring[2 * bi]) % 12
         s.qB = ring[2 * bi + 1]
         s.pend = rr.nextFloat() < (if (mood == 4) 0.45f else if (mood == 1) 0.15f else 0.3f)
-        if (v16) harmony16(s, r15, rec15, first) else if (v15) harmony15(s, r15, rec15, first)
+        if (v17) harmony17(s, r15, rec15, first) else if (v16) harmony16(s, r15, rec15, first) else if (v15) harmony15(s, r15, rec15, first)
         retonic14(s.pcA)
 
         // 音色とセル
@@ -2588,7 +2605,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         sc.loopId = loopHist[0]
         swingAdd15 = sc.swingAdd
         // テンポの移り（ときどき）
-        if (r.nextFloat() < 0.35f) bpmGoal = clampF(bpm + (if (r.nextBoolean()) 3f else -3f), 116f, 129f)
+        if (r.nextFloat() < 0.35f) bpmGoal = clampF(bpm + (if (r.nextBoolean()) 3f else -3f), if (v17) 120f else 116f, if (v17) 128f else 129f)
         sec15 = sc
     }
 
@@ -2629,6 +2646,84 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         lastUsed["Q$k"] = phrase
         sinceInt16 = if (k >= Rec16.NT) 0 else sinceInt16 + 1
         return k
+    }
+
+    // ---- v17：ダーク・ミニマル・テクノ（レシピは 0〜9 と 22〜25 がテクノ。インタールードは v16 のまま）----
+    private fun pickRecipe17(r: Random, mood: Int): Int {
+        var mask = recMask15 and 0x3FFFFFF
+        if ((mask and 0x3C003FF) == 0) mask = Rec17.DEF
+        val intMask = (mask shr Rec16.NT) and 0xFFF
+        val xi = r.nextFloat()
+        val forced = dirRec15
+        dirRec15 = -1
+        if (forced in 0 until Rec17.N && ((mask shr forced) and 1) == 1) {
+            pushHist(recHist, forced)
+            lastUsed["Q$forced"] = phrase
+            sinceInt16 = if (!Rec17.tech(forced)) 0 else sinceInt16 + 1
+            return forced
+        }
+        val wantInt = intMask != 0 && sinceInt16 >= 3 && xi < 0.22f
+        val tab = FloatArray(Rec17.N)
+        if (wantInt) {
+            val t15 = Rec15.tab(mood)
+            for (i in 0 until Rec15.N) if (((intMask shr i) and 1) == 1) tab[Rec16.NT + i] = t15[i]
+        } else {
+            val t = Rec17.tab(mood)
+            for (i in t.indices) {
+                val k = Rec17.idx(i)
+                if (((mask shr k) and 1) == 1) tab[k] = t[i]
+            }
+        }
+        var sum = 0f
+        for (x in tab) sum += x
+        if (sum <= 0f) {
+            for (i in 0 until Rec17.N) if (Rec17.tech(i) && ((mask shr i) and 1) == 1) tab[i] = 1f
+            sum = 0f
+            for (x in tab) sum += x
+            if (sum <= 0f) tab[0] = 1f
+        }
+        val d = pickAvoid(r, applyBias(r, tab, "Q"), recHist)
+        pushHist(recHist, d)
+        val k = if (d in 0 until Rec17.N) d else 0
+        lastUsed["Q$k"] = phrase
+        sinceInt16 = if (!Rec17.tech(k)) 0 else sinceInt16 + 1
+        return k
+    }
+
+    /** v17 の和音：暗い質（m(add11)・m7・sus2・5度・4度の積み重ね）。1 つの和音を長く、か b2 / bVI / bVII の振り子。インタールードは v15 の和音を暗い質に置き換える */
+    private fun harmony17(s: Sec14, r: Random, rec: Int, first: Boolean) {
+        if (!Rec17.tech(rec)) {
+            harmony15(s, r, rec - Rec16.NT, first)
+            val lq = s.loopQ
+            if (lq != null) s.loopQ = IntArray(lq.size) { Dark17.darkQ(lq[it]) }
+            s.qA = Dark17.darkQ(s.qA)
+            s.qB = Dark17.darkQ(s.qB)
+            return
+        }
+        if (!first && r.nextFloat() < 0.3f) moveHome14(r)
+        loopNum15 = -1
+        val pcs: IntArray
+        val qs: IntArray
+        val bars: Int
+        if (r.nextFloat() < 0.5f) {
+            pcs = intArrayOf(homeTonic % 12)
+            qs = intArrayOf(Pend17.ONE[r.nextInt(Pend17.ONE.size)])
+            bars = 8
+        } else {
+            val pd = Pend17.L[r.nextInt(Pend17.L.size)]
+            pcs = IntArray(2) { (homeTonic + pd[2 * it]) % 12 }
+            qs = IntArray(2) { pd[2 * it + 1] }
+            bars = if (r.nextFloat() < 0.7f) 8 else 4
+        }
+        s.loopPc = pcs
+        s.loopQ = qs
+        s.loopBars = bars
+        s.brkEvery = 0
+        s.pcA = pcs[0]
+        s.qA = qs[0]
+        s.pcB = s.pcA
+        s.qB = s.qA
+        s.pend = false
     }
 
     /** テクノの和音：1 つの和音か 2 和音の振り子（4〜8 小節ごと）、PULSE・DUB は 3〜4 和音のゆっくりしたループ。インタールードは v15 のまま */
@@ -2694,7 +2789,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     /** テクノの場面：長さ・レシピの状態・キックの感じ・テンポの移りを決める（乱数は r だけ）。インタールードは 16〜32 小節 */
     private fun finish16(s: Sec14, bar0: Int, r: Random, mood: Int, rec: Int, dsl: Int) {
-        val inter = rec >= Rec16.NT
+        val inter = !Rec17.tech(rec)
         var len: Int
         if (inter) {
             len = 16 + 8 * r.nextInt(3)
@@ -2742,7 +2837,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         }
         // モジュールの AI 素材（MODULE TECHNO と MODULES のインタールード）
         var oai: AiItem? = null
-        if ((rec == 3 || rec == Rec16.NT + 5) && aiO.isNotEmpty()) {
+        if ((rec == 3 || rec == 22 || rec == Rec16.NT + 5) && aiO.isNotEmpty()) {
             val ot = floatArrayOf(0.6f)
             val od = abOverride(pickAvoid(r, applyBias(r, withAi(ot, aiO), "O", aiO), IntArray(1) { -1 }), aiO, 1)
             val oref = aiPick(aiO, od, 1)
@@ -2762,7 +2857,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             sc.swingAdd = 0f
             sc.dropBar = false
         } else {
-            sc = Sec16.make(rec, mood, len, r, bar0, homeTonic, melodyOn15, melTy, oai)
+            sc = if (v17) Sec17.make(rec, mood, len, r, bar0, homeTonic, melodyOn15, melTy, oai, Random(StreamGen.mix(seed xor 0x17A1L, phrase))) else Sec16.make(rec, mood, len, r, bar0, homeTonic, melodyOn15, melTy, oai)
             // キックの感じ：4 つ打ちが多く、ときどきブロークン・ハーフタイム（直前と同じ感じは避ける）
             val x = r.nextFloat()
             var f = if (x < 0.2f) 0 else if (x < 0.75f) 1 else if (x < 0.9f) 2 else 3
@@ -2771,11 +2866,12 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
             sc.feel = f
             sc.swingAdd = if (r.nextFloat() < 0.25f) 0.06f else 0f
             sc.dropBar = len >= 32 && r.nextFloat() < 0.35f
+            if (v17) Sec17.finish(sc, rec, Random(StreamGen.mix(seed xor 0x17B1L, phrase)))
         }
         sc.loopId = loopHist[0]
         swingAdd15 = sc.swingAdd
         // テンポの移り（ときどき）
-        if (r.nextFloat() < 0.35f) bpmGoal = clampF(bpm + (if (r.nextBoolean()) 3f else -3f), 116f, 129f)
+        if (r.nextFloat() < 0.35f) bpmGoal = clampF(bpm + (if (r.nextBoolean()) 3f else -3f), if (v17) 120f else 116f, if (v17) 128f else 129f)
         sec15 = sc
     }
 
@@ -2796,7 +2892,7 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
         return t.inBreak(b - s.startBar)
     }
 
-    private fun isTechno16(s: Sec15): Boolean = v16 && s.rec16 in 0 until Rec16.NT && s.t16 != null
+    private fun isTechno16(s: Sec15): Boolean = v16 && Rec17.tech(s.rec16) && s.t16 != null
 
     private val K_FLOOR = intArrayOf(112, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0)
     private val K_BROKEN = intArrayOf(112, 0, 0, 100, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 90, 0)
@@ -2893,9 +2989,9 @@ class Plan10(val seed: Long, mask: Long, val v11: Boolean = false, val v12: Bool
 
     private fun supp(b: Int, keep: Boolean): Float = if (keep) 1f else ramp(b, spFrom, spTo)
 
-    private fun bpmLo11(): Float = clampF(cur[Req10.BL] + bpmOff, 116f, 128.5f)
+    private fun bpmLo11(): Float = clampF(cur[Req10.BL] + bpmOff, if (v17) 120f else 116f, if (v17) 127.5f else 128.5f)
 
-    private fun bpmHi11(): Float = clampF(cur[Req10.BH] + bpmOff, bpmLo11() + 0.5f, 129f)
+    private fun bpmHi11(): Float = clampF(cur[Req10.BH] + bpmOff, bpmLo11() + 0.5f, if (v17) 128f else 129f)
 
     /** v14：区間の最後の 1 小節は「ひと息（ブレイク）」。キック・ベース・和音・セルを抜く（打楽器は小さく残す）。v13 以前は 1 */
     private fun brk14(b: Int): Float {
@@ -3278,7 +3374,7 @@ fun nowPlaying10(
         playing = playing,
         title = "$flav · $key",
         seed = seed,
-        ver = if (p.v16) 16 else if (p.v15) 15 else if (p.v14) 14 else if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
+        ver = if (p.v17) 17 else if (p.v16) 16 else if (p.v15) 15 else if (p.v14) 14 else if (p.v13) 13 else if (p.v12) 12 else if (p.v11) 11 else 10,
         seg = bar / 8,
         mask = mask,
         genre = "ミニマルテクノ",
@@ -3311,8 +3407,8 @@ fun nowPlaying10(
 
 object Stream10 {
     /** 再生前の表示用（フレーズ seg の頭） */
-    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false, v14: Boolean = false, v15: Boolean = false, v16: Boolean = false): NowPlaying {
-        val p = Plan10(seed, mask, v11, v12, v13, v14, v15, v16)
+    fun preview(seed: Long, seg: Int, mask: Long, v11: Boolean = false, v12: Boolean = false, v13: Boolean = false, v14: Boolean = false, v15: Boolean = false, v16: Boolean = false, v17: Boolean = false): NowPlaying {
+        val p = Plan10(seed, mask, v11, v12, v13, v14, v15, v16, v17)
         p.advanceTo(seg)
         return nowPlaying10(seed, mask, p, seg * 8, 0f, false, FloatArray(24), Math.round(p.bpm), "")
     }

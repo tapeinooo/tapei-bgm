@@ -201,7 +201,7 @@ object AiDj {
             // v15：レシピ（知らない名前は「おまかせ」）
             val rn = w.optString("recipe", "").lowercase().filter { it in 'a'..'z' }
             var ri = -1
-            for (k in 0 until Rec16.N) if (rn.isNotEmpty() && Rec16.en[k].lowercase().filter { it in 'a'..'z' }.startsWith(rn)) { ri = k; break }
+            for (k in 0 until Rec17.N) if (rn.isNotEmpty() && Rec17.en[k].lowercase().filter { it in 'a'..'z' }.startsWith(rn)) { ri = k; break }
             out.add(
                 Wp(
                     w.optInt("minute", 0).coerceIn(0, 60), mi, fi, if (en.isNaN()) 0.5f else en.coerceIn(0f, 1f),
@@ -667,7 +667,7 @@ object AiDj {
         for (i in Chord14.RINGS.indices) rgs.put("H$i " + Chord14.ringEn[i] + " chords=" + (Chord14.RINGS[i].size / 2))
         cat.put("chordCycles", rgs)
         val rcs = JSONArray()
-        for (i in 0 until Rec16.N) rcs.put("Q$i " + Rec16.label(i))
+        for (i in 0 until Rec17.N) rcs.put("Q$i " + Rec17.label(i))
         cat.put("recipes", rcs)
         val lps = JSONArray()
         for (i in 0 until Loop15.N) lps.put("L$i " + Loop15.en[i])
@@ -700,7 +700,7 @@ object AiDj {
             "1.0 is neutral. Be gentle: stay near 1.0 unless the evidence is strong, never contradict explicit design ratings, and include only keys you have evidence for. No other text."
 
     private const val MAKE_INSTR =
-        "Invent NEW material for a calm minimal techno BGM generator (no melodies, no lead sounds). Make fresh small variations of the patterns and sound parameters in the catalogue, " +
+        "Invent NEW material for a calm DARK minimal techno BGM generator (no melodies, no lead sounds). The style is dark, hypnotic minimal / deep techno (think Mike Parker, Donato Dozzy, Rrose, Sandwell District, Basic Channel dub, late-night Villalobos; imitate moods only). Keep it dark but crisp, never muddy: transients stay tight, the tone is low and dark. Prefer minor, Phrygian or Aeolian colours; chords are minor, m(add11), m7 without 9th, sus2/sus4 or fifths and fourths in a low register (about C2-C4, nothing bright above C5; no major thirds, no major 7ths). Dissonance only rarely and on purpose (a b2 or a tritone). Hats and shakers are low in level and a little low in tone; kicks are deep, round or rumbling; basses are sub or deep rolling; stabs are low dub chords. Recipes now include HYPNOTIC LOOP, TUNNEL, DRONE TECHNO and LATE NIGHT. Tempo 120-128 BPM. Make fresh small variations of the patterns and sound parameters in the catalogue, " +
             "in line with the listener's taste (taste, likes, dislikes) but also try some contrast. Avoid copying alreadyInLibrary. " +
             "Reply with ONLY one JSON object: {\"items\":[3 to 6 items],\"setIdea\":{...}}. Item shapes: " +
             "percussion {\"type\":\"perc\",\"name\":\"<=12 ASCII capitals\",\"ja\":\"<=12 chars Japanese name\",\"kind\":0-13,\"steps\":[16 velocities 0-127] OR \"euclid\":{\"k\":1-9,\"n\":8|16,\"rot\":0-15},\"decay\":0.6-1.6,\"pitch\":0.7-1.5,\"tone\":0.7-1.4}; " +
@@ -1038,7 +1038,7 @@ object AiDj {
     }
 
     private const val INSTR =
-        "You are the DJ brain of a calm minimal techno BGM generator. Rules: no melodies; sparse moments (kick only, single pulse, bass only) are good; " +
+        "You are the DJ brain of a calm DARK minimal techno BGM generator (hypnotic, deep, low and crisp, never muddy; tempo 120-128). Rules: no melodies; sparse moments (kick only, single pulse, bass only) are good; " +
             "respect the user's likes and dislikes (userLikes, userDislikes, biasFactor) but keep about a quarter of your choices exploratory and never lock into one sound; " +
             "change things gradually. Reply with ONLY one JSON object, exactly this shape and no other keys: " +
             "{\"intent\":\"very short simple English phrase (<=5 words)\",\"flavourTarget\":{\"<flavour id>\":0.0-1.0,...},\"bpmTarget\":116-129,\"swapLanes\":[\"kick|bass|stab|perc\"],\"preferDesigns\":[\"K3\"],\"avoidDesigns\":[\"B2\"],\"event\":\"one of available.events\",\"density\":\"sparse|mid|full\",\"levelAdjust\":{\"kick|bass|stab|perc\":0.4-1.4},\"requestMode\":\"focus|groove|chill|deep|sleep\"}. " +

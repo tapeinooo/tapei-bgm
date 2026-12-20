@@ -932,7 +932,7 @@ private class V15Voice(seed: Int) {
         var d2 = dec * 0.35f
         if (d2 < 0.02f) d2 = 0.02f
         m2 = exp(-1.0 / (d2 * Dsp.SRD)).toFloat()
-        sus = ty == 0 || ty == 2 || ty == 3 || ty == 5 || ty == 10 || ty == 12
+        sus = ty == 0 || ty == 2 || ty == 3 || ty == 5 || ty == 10 || ty == 12 || ty == 21
         var a = if (e.x4 > 0f) e.x4 else when (ty) {
             0 -> 0.05f
             2 -> 0.03f
@@ -940,6 +940,7 @@ private class V15Voice(seed: Int) {
             5 -> 0.06f
             10 -> 0.15f
             12 -> 0.5f
+            21 -> 0.35f
             else -> 0.003f
         }
         if (a < 0.004f) a = 0.004f
@@ -1100,6 +1101,34 @@ private class V15Voice(seed: Int) {
                     lp += (noise() - lp) * 0.55f
                     s = (noise() - lp) * 0.8f + 0.2f * Dsp.sinT(ph)
                 }
+                20 -> {
+                    // v17 暗い金属のピン：非整数倍音の FM（明るさは控えめ）
+                    ph2 += inc * 1.4142f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 2.7615f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    s = Dsp.sinT(ph + (0.1f + 0.6f * bright) * e2 * Dsp.sinT(ph2)) + 0.25f * e2 * Dsp.sinT(ph3)
+                }
+                21 -> {
+                    // v17 ドローン：非整数倍音がゆっくりうなる低い持続音。150Hz 以下は切って低域をきれいに保つ
+                    ph2 += inc * 1.5035f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    ph3 += inc * 2.7183f
+                    if (ph3 >= 1f) ph3 -= 1f
+                    trem += 0.23f / Dsp.SR
+                    if (trem >= 1f) trem -= 1f
+                    val x = 0.7f * Dsp.sinT(ph) + 0.45f * Dsp.sinT(ph2) + (0.08f + 0.2f * bright) * Dsp.sinT(ph3)
+                    lp += (x - lp) * 0.0214f
+                    s = (x - lp) * (0.85f + 0.15f * Dsp.sinT(trem)) * 1.4f
+                }
+                22 -> {
+                    // v17 暗い FM プラック：低い音。FM の量とフィルターが明るさ（x3）でゆっくり動く
+                    ph2 += inc * 2f
+                    if (ph2 >= 1f) ph2 -= 1f
+                    val x = Dsp.sinT(ph + (0.05f + 1.3f * bright * e2) * Dsp.sinT(ph2))
+                    lp += (x - lp) * (0.08f + 0.35f * bright)
+                    s = lp * 1.1f
+                }
                 else -> {
                     val saw = 2f * ph - 1f
                     lp += (saw - lp) * (0.03f + 0.55f * bright)
@@ -1171,9 +1200,9 @@ private val LSC = floatArrayOf(1.1f, 1.2f, 4.5f, 3.5f, 7f, 3f, 4f)
 
 class Stream10Renderer(
     val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", private val v11: Boolean = false, private val v12: Boolean = false,
-    private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false, private val v16: Boolean = false
+    private val v13: Boolean = false, private val v14: Boolean = false, private val v15: Boolean = false, private val v16: Boolean = false, private val v17: Boolean = false
 ) : Source {
-    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15, v16)
+    private val plan = Plan10(startSeed, mask, v11, v12, v13, v14, v15, v16, v17)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<Ev10>(512)
@@ -1324,7 +1353,7 @@ class Stream10Renderer(
         val d = Dir10(0, "m")
         d.nz = if (Prefs.melodyOn) 1 else 0
         d.req = Prefs.sceneLen
-        d.rc = if (v16) Prefs.recipeMask16 else Prefs.recipeMask
+        d.rc = if (v17) Prefs.recipeMask17 else if (v16) Prefs.recipeMask16 else Prefs.recipeMask
         return d
     }
 
@@ -1509,7 +1538,7 @@ class Stream10Renderer(
                 Ev10.NETA -> neta.hit(ee)
                 Ev10.CELL -> cells.hit(ee)
                 Ev10.V15 -> pool15.hit(ee)
-                else -> percHit(ee)
+                else -> percHit(if (v17) Dark17.perc(ee) else ee)
             }
         }
         if (cursor < n) renderVoices(cursor, n)

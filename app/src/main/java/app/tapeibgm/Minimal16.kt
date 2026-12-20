@@ -99,6 +99,9 @@ class Sec16(val rec: Int) {
     var hook = IntArray(6)
     var hookTy = 15
 
+    /** v17：新しい暗いレシピの番号（22〜25）。それ以外は -1（rec は v16 の素材の作りの番号） */
+    var rec17 = -1
+
     fun inBreak(rb: Int): Boolean = brkFrom >= 0 && rb >= brkFrom && rb < brkTo
 
     private fun frac(rb: Int): Float = if (len < 1) 0f else rb.toFloat() / len
@@ -331,6 +334,8 @@ object Gen16 {
         16 -> 1.5f
         17 -> 1.8f
         18 -> 1.4f
+        20 -> 1.3f
+        22 -> 1.5f
         else -> 1f
     }
 
@@ -347,8 +352,21 @@ object Gen16 {
         16 -> 0.14f
         17 -> 0.3f
         18 -> 0.13f
+        20 -> 0.5f
+        21 -> 0.6f
+        22 -> 0.22f
         else -> 0.2f
     }
+
+    private fun tn(p: Plan10, pc: Int, q: Int, oct: Int, i: Int): Int =
+        if (!p.v17) Gen15.tone(pc, q, oct, i)
+        else if (q >= Dark17.Q0) Dark17.tone(pc, q, oct, i)
+        else Dark17.clamp(Gen15.tone(pc, q, oct, i))
+
+    private fun nt(p: Plan10, pc: Int, q: Int, oct: Int, deg: Int): Int =
+        if (!p.v17) Gen15.note(pc, q, oct, deg)
+        else if (q >= Dark17.Q0) Dark17.note(pc, q, oct, deg)
+        else Dark17.clamp(Gen15.note(pc, q, oct, deg))
 
     fun swellAt(sc: Sec15, k: Int, pos: Float): Float {
         val kk = k and 3
@@ -382,7 +400,7 @@ object Gen16 {
         val t = sc.t16 ?: return ""
         if (rb < 0) return ""
         val brk = if (t.inBreak(rb)) " · BREAK" else ""
-        val core = when (t.rec) {
+        val core = when (if (t.rec17 >= 0) t.rec17 else t.rec) {
             0 -> "PHASE " + (if (rb < t.p2From) 0 else minOf(16, (rb - t.p2From) / t.stepBars)) + "/16"
             1 -> "SWELL " + (100f * swellAt(sc, 0, rb.toFloat())).toInt() + "%"
             2 -> "ADD " + addCnt(sc, rb) + "/7"
@@ -395,6 +413,10 @@ object Gen16 {
             7 -> "LOOP " + ((rb / (t.stepBars * 2)) % 12 + 1) + "/12"
             8 -> "CUTOFF " + (100f * cutoff(t, rb.toFloat())).toInt() + "%"
             9 -> "KIT " + t.kitCount(rb) + "/16"
+            22 -> "DRIFT " + (100f * cutoff(t, rb.toFloat())).toInt() + "%"
+            23 -> "STAB " + (rb % t.stepBars + 1) + "/" + t.stepBars
+            24 -> "DRONE"
+            25 -> "WONKY"
             else -> ""
         }
         return core + brk
@@ -403,7 +425,7 @@ object Gen16 {
     fun bar(p: Plan10, b: Int, t0: Int, bs: Double, out: ArrayList<Ev10>) {
         val sc = p.sec15 ?: return
         val t = sc.t16
-        if (t == null || sc.rec16 < 0 || sc.rec16 >= Rec16.NT) {
+        if (t == null || sc.rec16 < 0 || !Rec17.tech(sc.rec16)) {
             Gen15.bar(p, b, t0, bs, out)
             return
         }
@@ -426,6 +448,9 @@ object Gen16 {
                 if (x < bl) bl = x
             }
         }
+        // v17：全体に明るさを落とす（立ち上がりは締まったまま。音程は暗い和音と低い音域で作る）
+        val dk = if (p.v17) 0.7f else 1f
+        bl *= dk
         for (tr in sc.tracks) {
             if (rb < tr.from || rb >= tr.to) continue
             val ri = rb - tr.from
@@ -443,7 +468,7 @@ object Gen16 {
                         val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
                         val v = 0.31f * g * (if (h == 2) 1f else 0.8f)
                         for (i in 1..3) {
-                            ev(out, tt, ty, v * (if (i == 1) 1f else 0.9f), tr.pan, Gen15.tone(pc, q, tr.oct, i), 0.12f, 0.55f * bl, 0f, tr.slot, (step * 1.5).toInt())
+                            ev(out, tt, ty, v * (if (i == 1) 1f else 0.9f), tr.pan, tn(p, pc, q, tr.oct, i), 0.12f, 0.55f * bl, 0f, tr.slot, (step * 1.5).toInt())
                         }
                     }
                 }
@@ -456,7 +481,7 @@ object Gen16 {
                         val duck = if (s % 4 == 0) 0.6f else 1f
                         val acc = if (s % 4 == 2) 1f else 0.82f
                         val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
-                        ev(out, tt, ty, 0.30f * g * sv * duck * acc, tr.pan, Gen15.tone(pc, q, tr.oct, PU[k % 4]), decOf(ty), 0.5f * bl, 0f, tr.slot, (step * inc * 0.9).toInt())
+                        ev(out, tt, ty, 0.30f * g * sv * duck * acc, tr.pan, tn(p, pc, q, tr.oct, PU[k % 4]), decOf(ty), 0.5f * bl, 0f, tr.slot, (step * inc * 0.9).toInt())
                         s += inc
                     }
                 }
@@ -472,7 +497,7 @@ object Gen16 {
                         if (d >= 0) {
                             val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
                             val v = 0.30f * g * (if (idx == 0) 1f else 0.82f) * (if (s % 4 == 0) 0.85f else 1f)
-                            ev(out, tt, ty, v, tr.pan, Gen15.note(pc, q, tr.oct, d), decOf(ty), 0.55f * bl, 0f, tr.slot, (step * gap * 0.85).toInt())
+                            ev(out, tt, ty, v, tr.pan, nt(p, pc, q, tr.oct, d), decOf(ty), 0.55f * bl, 0f, tr.slot, (step * gap * 0.85).toInt())
                         }
                         s += gap
                     }
@@ -487,7 +512,12 @@ object Gen16 {
                         if (d < 0) continue
                         val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
                         val vl = 0.40f * g * (if (s % 4 == 0) 1f else 0.85f) * (0.94f + 0.12f * h10(b, s, 60 + v))
-                        ev(out, tt, ty, vl, tr.pan, Gen15.note(pc, q, tr.oct, d), decOf(ty), 0.6f * bl, 0f, tr.slot, (step * 2.0).toInt())
+                        val br0 = if (ty == 22) {
+                            val pp = rb + s / 16f
+                            val fm = 0.5f - 0.5f * cos(2.0 * PI * pp / (t.sweep * 1.7f)).toFloat()
+                            0.15f + 0.35f * cutoff(t, pp) + 0.3f * fm
+                        } else 0.6f
+                        ev(out, tt, ty, vl, tr.pan, nt(p, pc, q, tr.oct, d), decOf(ty), br0 * bl, 0f, tr.slot, (step * 2.0).toInt())
                     }
                 }
                 R16.ARP -> {
@@ -498,7 +528,7 @@ object Gen16 {
                     var s = 0
                     while (s < 16) {
                         val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
-                        ev(out, tt, ty, 0.28f * g * pk * (if (s % 4 == 0) 1f else 0.85f), tr.pan, Gen15.note(pc, q, tr.oct, SH16[s]), decOf(ty), br, 0f, tr.slot, (step * 1.5).toInt())
+                        ev(out, tt, ty, 0.28f * g * pk * (if (s % 4 == 0) 1f else 0.85f), tr.pan, nt(p, pc, q, tr.oct, SH16[s]), decOf(ty), br, 0f, tr.slot, (step * 1.5).toInt())
                         s += inc
                     }
                 }
@@ -507,13 +537,14 @@ object Gen16 {
                         for (s in 0 until 16) {
                             if (t.dubPat[s] == 0) continue
                             val tt0 = t0 + s * step
-                            for (e in 0..3) {
+                            val ne = if (p.v17) 2 else 3
+                            for (e in 0..ne) {
                                 val ev0 = if (e == 0) 1f else if (e == 1) 0.5f else if (e == 2) 0.28f else 0.14f
                                 val pan = if (e == 0) 0f else if (e % 2 == 1) 0.4f else -0.4f
                                 val brt = (0.5f - 0.1f * e) * bl
                                 val tt = (tt0 + e * 3 * step).toInt()
                                 for (i in 1..3) {
-                                    ev(out, tt, ty, 0.34f * g * ev0 * (if (i == 1) 1f else 0.9f), pan, Gen15.tone(pc, q, tr.oct, i), 0.28f, brt, 0f, tr.slot, (step * 1.5).toInt())
+                                    ev(out, tt, ty, 0.34f * g * ev0 * (if (i == 1) 1f else 0.9f), pan, tn(p, pc, q, tr.oct, i), 0.28f, brt, 0f, tr.slot, (step * 1.5).toInt())
                                 }
                             }
                         }
@@ -529,7 +560,7 @@ object Gen16 {
                         val tt = (t0 + s * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
                         val base = 0.18f + 0.62f * cutoff(t, rb + s / 16f)
                         val br = (base + (if (acc) 0.2f else 0f)) * bl
-                        ev(out, tt, ty, 0.34f * g * (if (acc) 1.25f else 0.9f), tr.pan, Gen15.note(pc, q, tr.oct, d), if (acc) 0.2f else 0.13f, br, 0f, tr.slot, 0)
+                        ev(out, tt, ty, 0.34f * g * (if (acc) 1.25f else 0.9f), tr.pan, nt(p, pc, q, tr.oct, d), if (acc) 0.2f else 0.13f, br, 0f, tr.slot, 0)
                     }
                 }
                 R16.TOMS -> {
@@ -544,7 +575,7 @@ object Gen16 {
                         if (d < 0) continue
                         val tt = (t0 + s * step).toInt()
                         val midi = Sec15.tonicMidi(pc) + nts[d % 3] + tr.oct
-                        ev(out, tt, ty, 0.26f * g * (if (s % 4 == 0) 1f else 0.82f), tr.pan, midi, decOf(ty), 0.5f, 0f, tr.slot, 0)
+                        ev(out, tt, ty, 0.26f * g * (if (s % 4 == 0) 1f else 0.82f), tr.pan, midi, decOf(ty), 0.5f * dk, 0f, tr.slot, 0)
                     }
                 }
                 R16.RIDE -> {
@@ -561,8 +592,51 @@ object Gen16 {
                         val sv = swellAt(sc, 2, rb.toFloat())
                         val vl = (if (tr.aux == 1) 0.19f else 0.15f) * g * sv
                         for (i in 0 until 3) {
-                            ev(out, t0, ty, vl, tr.pan + (i - 1) * 0.3f, Gen15.tone(pc, q, tr.oct, i), 0.9f, 0.4f * bl, 0.9f, tr.slot, (bs * 2 * 0.98).toInt())
+                            ev(out, t0, ty, vl, tr.pan + (i - 1) * 0.3f, tn(p, pc, q, tr.oct, i), 0.9f, 0.4f * bl, 0.9f, tr.slot, (bs * 2 * 0.98).toInt())
                         }
+                    }
+                }
+                R17.DRONE -> {
+                    // 低くて金属的なドローン（150Hz 以下は切る）。2 小節ごとに重ねて伸ばす。膨らませない
+                    if (ri % 2 == 0) {
+                        val m = Sec15.tonicMidi(pc) + (if (tr.aux == 1) 7 else 0)
+                        evx(out, t0, ty, (if (tr.aux == 1) 0.07f else 0.10f) * g, tr.pan, mf8(m), 0.5f, 0.2f + 0.3f * bl, 0.35f, tr.slot, (bs * 2 * 0.99).toInt())
+                    }
+                }
+                R17.PING -> {
+                    // 数小節に 1 回、低い金属のピン
+                    if (h10(b, 3, 90 + tr.aux) < 0.28f) {
+                        val s0 = 2 * (h10(b, 5, 91) * 8).toInt().coerceIn(0, 7) + 1
+                        val dg = (h10(b, 9, 93) * 4).toInt().coerceIn(0, 3)
+                        val tt = (t0 + s0 * step).toInt()
+                        ev(out, tt, ty, 0.20f * g, tr.pan, nt(p, pc, q, tr.oct, dg) + 12, 0.5f, 0.3f * dk, 0f, tr.slot, 0)
+                    }
+                }
+                R17.TSTAB -> {
+                    // 数小節に 1 回だけ、低い不協和のスタブ（b2 か三全音）。短いフィルターのエコーが 2 回だけ
+                    if (rb % t.stepBars == t.stepBars - 3) {
+                        val base0 = Min14.cellBase(pc, tr.oct)
+                        val tri = ((rb / t.stepBars) and 1) == 1
+                        val ns = if (tri) intArrayOf(0, 6, 10) else intArrayOf(0, 7, 13)
+                        for (e in 0..2) {
+                            val ev0 = if (e == 0) 1f else if (e == 1) 0.4f else 0.16f
+                            val tt = (t0 + (6 + 3 * e) * step).toInt()
+                            for (i in 0..2) {
+                                ev(out, tt, ty, 0.30f * g * ev0, if (e % 2 == 0) -0.2f else 0.3f, Dark17.clamp(base0 + ns[i]), 0.26f, (0.45f - 0.1f * e) * bl, 0f, tr.slot, (step * 1.5).toInt())
+                            }
+                        }
+                    }
+                }
+                R17.LATE -> {
+                    // まばらで跳ねる低いクリック。変な位置（3 歩ずつの散らし）と、ずれた打点
+                    val sh = (rb / t.stepBars) % 5
+                    for (s in 0 until 16) {
+                        if (t.pat[(s * 3 + sh) % 16] == 0) continue
+                        if (h10(b, s, 94) < 0.25f) continue
+                        val wonk = 0.18 * (h10(b, s, 95) - 0.5f)
+                        val tt = (t0 + (s + wonk) * step + (if ((s and 1) == 1) sw * step else 0.0)).toInt()
+                        val m = Sec15.tonicMidi(pc) + 12 + intArrayOf(0, 7, 10)[(s + sh) % 3]
+                        ev(out, tt, ty, 0.30f * g * (if (s % 4 == 0) 1f else 0.8f), tr.pan + 0.2f * (h10(b, s, 96) - 0.5f), Dark17.clamp(m), 0.07f, 0.3f * dk, 0f, tr.slot, 0)
                     }
                 }
                 R16.HOOK -> {
@@ -571,7 +645,7 @@ object Gen16 {
                     while (i + 1 < t.hook.size) {
                         val stp = t.hook[i]
                         if (stp / 16 == cb) {
-                            ev(out, (t0 + (stp % 16) * step).toInt(), ty, 0.30f * g, tr.pan, Gen15.note(pc, q, tr.oct, t.hook[i + 1]), decOf(ty), 0.5f * bl, 0f, tr.slot, (step * 3).toInt())
+                            ev(out, (t0 + (stp % 16) * step).toInt(), ty, 0.30f * g, tr.pan, nt(p, pc, q, tr.oct, t.hook[i + 1]), decOf(ty), 0.5f * bl, 0f, tr.slot, (step * 3).toInt())
                         }
                         i += 2
                     }

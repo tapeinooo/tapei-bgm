@@ -394,7 +394,7 @@ object AiLib {
             'L' -> n in Loop15.L.indices
             'Y' -> n in 0..3
             'Z' -> n in 0 until Rec15.N
-            'Q' -> n in 0 until Rec16.N
+            'Q' -> n in 0 until Rec17.N
             else -> false
         }
     }

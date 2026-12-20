@@ -190,6 +190,7 @@ object Chord14 {
 
     fun name(pc: Int, q: Int): String {
         val p = ((pc % 12) + 12) % 12
+        if (q >= Dark17.Q0) return Theory.noteName(p, Theory.useFlats(p, true)) + Dark17.sufOf(q)
         return Theory.noteName(p, Theory.useFlats(p, true)) + SUF[q.coerceIn(0, SUF.size - 1)]
     }
 }
@@ -388,7 +389,7 @@ object Min14 {
         val bb = b - sc.startBar
         val kk = sc.k(b)
         val q = sc.qAt(b)
-        val pool = Chord14.POOL[q.coerceIn(0, Chord14.POOL.size - 1)]
+        val pool = Dark17.pool(q)
         val base = cellBase(sc.pcAt(b), sc.oct)
         val a = if (sc.proc == 4) sc.aug(b) else 0.5f
         val decMul = if (sc.proc == 4) 0.55f + 2.2f * a else 1f
