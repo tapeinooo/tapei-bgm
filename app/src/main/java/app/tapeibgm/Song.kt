@@ -599,7 +599,8 @@ class SongPlan(val seed: Long, val ver: Int = 1) {
         /** 17 は v16 の上に、音の中身と雰囲気を暗くした「ダーク・ミニマル・テクノ」の版（暗い和音の質・低い音域・暗い音色・新しい 4 つのレシピ。Minimal17.kt と Stream10.kt などの v17 の分岐だけ。ver≤16 の再生は変えない）。 */
         /** 18 は「まとまりのあるダーク・ミニマル・テクノのトラック」を DJ のセットのようにつなぐ版（Minimal18.kt / Stream18Renderer.kt。ver≤17 の再生は変えない）。 */
         /** 19 は v18 に「4 小節ごとに飾りを足す・引く・変える」小さな編曲を足した版（Micro19.kt と Gen18 の ver>=19 の分岐だけ。ver≤18 の再生は変えない）。 */
-        const val CURRENT_VER = 19
+        /** 20 は v19 を音楽理論で作り直した版（旋法・ユークリッドのリズム・解決する旋律・音階の和音・起伏のある構成・キーに合わせたキックとディレイ。Theory20.kt と ver>=20 の分岐だけ。ver≤19 の再生は変えない）。 */
+        const val CURRENT_VER = 20
 
         /** 乱数から seed を作る（下位 2 ビット＝長さ、次の 5 ビット＝ジャンル） */
         fun makeSeed(rnd: Random, genre: Int, lengthClass: Int): Long {

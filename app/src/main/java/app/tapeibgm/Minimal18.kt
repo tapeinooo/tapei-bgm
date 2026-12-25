@@ -21,7 +21,7 @@ object Hk18 {
     val delayEn = arrayOf("DOTTED 1/8", "1/8", "DOTTED 1/4")
 
     /** ディレイの長さ（拍）。付点 8 分・8 分・付点 4 分 */
-    val delayBeats = floatArrayOf(0.75f, 0.5f, 1.5f)
+    val delayBeats = floatArrayOf(0.75f, 0.5f, 1.5f, 1f) // 3 番目（4 分）は v20 だけ
 
     /** フックに使える、根音からの半音（AI もこの中だけ） */
     val OFFS = intArrayOf(0, 1, 3, 5, 7, 12)
@@ -280,10 +280,12 @@ object Mood18 {
 
 /** 鳴らす予定の 1 つの出来事。t は曲の頭からのサンプル位置 */
 class E18(
-    val t: Int, val ty: Int, val v: Float, val a: Float, val b: Float, val c: Float, val d: Float, val n: Int, val x: Float = 0f
+    val t: Int, val ty: Int, val v: Float, val a: Float, val b: Float, val c: Float, val d: Float, val n: Int, val x: Float = 0f,
+    /** v20：フックの和音（Trk20.pack。0 は今までの和音） */
+    val ch: Int = 0
 ) {
     companion object {
-        /** v=強さ n=キックの種類 a=1 ならゴースト */
+        /** v=強さ n=キックの種類 a=1 ならゴースト b=胴の高さ(Hz。v20 だけ。0 は設計のまま) */
         const val KICK = 0
 
         /** ランブルだけを鳴らす脈（キックなしのブレイクで使う） v=強さ */
@@ -350,6 +352,9 @@ class Track18(val idx: Int, var start: Int, val bIn: Int, val bOut: Int, val ton
 
     /** v19 のトラックごとの決まり（最初に使うときに作る） */
     var x19: Trk19? = null
+
+    /** v20 の理論まわり（旋法・モチーフ・和音など） */
+    var x20: Trk20? = null
 
     fun bassMidi(): Int = 28 + (((tonic - 4) % 12) + 12) % 12
 
@@ -1045,6 +1050,8 @@ class Plan18(val seed: Long, mask: Long, val ver: Int = 18) {
         t.autoPer = intArrayOf(24, 32, 48, 64)[rp.nextInt(4)]
         t.openLen = 32 + 16 * rp.nextInt(3)
         t.swing = 0.03f + 0.07f * rp.nextFloat() + (if (mode == 2) 0.02f else 0f)
+        // v20：乱数をすべて引いたあとで、理論にもとづく形に整える（古い版の引く順番は変わらない）
+        if (ver >= 20) Trk20.apply(seed, t, melodyOn)
         // 使い終わった「苦手」は 1 回だけ効かせる
         avoid.clear()
         return t
@@ -1077,8 +1084,10 @@ object Gen18 {
             val variation = rb >= t.tDrop && rb < t.tMix
             val grooveBlock = rb >= t.tG1 && rb < t.tOut && !inBrk
             // v19：4 小節ごとの小さな編曲
-            val m = if (p.ver >= 19) Micro19.at(p, t, rb) else null
+            val y = if (p.ver >= 20) Trk20.of(p, t) else null
+            val m = if (y != null) Micro20.at(p, t, rb) else if (p.ver >= 19) Micro19.at(p, t, rb) else null
             val x = if (p.ver >= 19) Trk19.of(p, t) else null
+            val kickHz = y?.kickHz ?: 0f
             if (x != null) {
                 // 出入りは 8〜16 小節かけて
                 g[3] *= minOf(1f, (rb + 1) / 8f)
@@ -1096,7 +1105,7 @@ object Gen18 {
                     var v = g[0] * mm[0] * slp * (if (q == 0) 1f else 0.94f)
                     if (rb == t.tDrop && q == 0 && t.tDrop > t.tBrk) v *= 1.08f
                     if (kickDrop && q == 3) continue
-                    out.add(E18(t0 + (q * 4 * step).toInt(), E18.KICK, v, 0f, 0f, 0f, 0f, t.kickD))
+                    out.add(E18(t0 + (q * 4 * step).toInt(), E18.KICK, v, 0f, kickHz, 0f, 0f, t.kickD))
                 }
             }
             // ゴーストキック
@@ -1104,7 +1113,7 @@ object Gen18 {
                 for (s in t.ghost) {
                     if (kickDrop && s >= 12) continue
                     if (h10(b, s, t.idx + 5) < 0.9f) {
-                        out.add(E18(t0 + (s * step).toInt(), E18.KICK, 0.30f * g[8] * slp * (m?.amt(Micro19.GHOST, rb, s) ?: 1f), 1f, 0f, 0f, 0f, t.kickD))
+                        out.add(E18(t0 + (s * step).toInt(), E18.KICK, 0.30f * g[8] * slp * (m?.amt(Micro19.GHOST, rb, s) ?: 1f), 1f, kickHz, 0f, 0f, t.kickD))
                     }
                 }
             }
@@ -1244,9 +1253,11 @@ object Gen18 {
             }
             // v19：奇数の長さの小さな合いの手（キーの根音か 5 度）
             if (x != null && m != null && x.counterLen > 0 && !inBrk && rb >= t.tHook && rb < t.tOut && m.active(Micro19.COUNTER, rb)) {
-                val cf = Dsp.mtof(72 + (((t.tonic % 12) + 12) % 12) + x.counterInt)
+                val cf = Dsp.mtof(72 + (((t.tonic % 12) + 12) % 12) + (y?.counterInt ?: x.counterInt))
                 for (s in 0 until 16) {
                     if ((rb * 16 + s) % x.counterLen != 0) continue
+                    // v20：フックが鳴る所は休む（かけ合い）
+                    if (y != null && y.patAt(rb).vel[s] > 0) continue
                     val v = 0.25f * mm[3] * m.amt(Micro19.COUNTER, rb, s) * x.curve(rb, s)
                     out.add(E18(t0 + (s * step).toInt(), E18.PERC, v, cf, 0.5f, 0.35f, 1f, 3, 1f))
                 }
@@ -1272,6 +1283,10 @@ object Gen18 {
                 if (inBrk) send *= 1.8f
                 if (t.autoKind == 1 && rb >= t.tG1) send *= 0.75f + 0.5f * tri(rb.toFloat(), t.autoPer)
                 if (send > 1f) send = 1f
+                if (y != null && x != null) {
+                    Micro20.hook(t, y, x, rb, t0, step, g[6] * mm[3] * 0.9f, cut, send, tension, out)
+                    continue
+                }
                 var throwStep = -1
                 // v19 はパターンを短い長さで回す（ポリメーター）
                 val len = x?.hookLen ?: 16
@@ -1320,7 +1335,7 @@ object Gen18 {
         ra *= g[1]
         val atmo = g[7] * 0.10f * mm[6]
         val bpm = (240.0 * Dsp.SRD / bs).toFloat()
-        val beats = Hk18.delayBeats[pt.hook.delay.coerceIn(0, 2)]
+        val beats = Hk18.delayBeats[pt.hook.delay.coerceIn(0, Hk18.delayBeats.size - 1)]
         val an = (pt.atmo + 1) + 8 * pt.rumD
         out.add(E18(t0, E18.AUTO, bpm, fb, ra, atmo, beats, an, Dsp.mtof(pt.bassMidi())))
     }
@@ -1344,7 +1359,7 @@ fun lanes18(p: Plan18, bar: Int): List<LaneUi> {
         for (i in 0 until 9) if (g[i] > 0.001f) on[i] = true
     }
     if (p.ver >= 19 && tl.size == 1) {
-        val m = Micro19.at(p, t, bar - t.start)
+        val m = if (p.ver >= 20) Micro20.at(p, t, bar - t.start) else Micro19.at(p, t, bar - t.start)
         if (m != null) {
             if (!m.on[Micro19.OPEN]) on[4] = false
             if (m.hook == 2) on[6] = false
@@ -1393,7 +1408,10 @@ fun nowPlaying18(
     val tl = p.tracksAt(bar)
     val t = if (tl.isEmpty()) (if (p.tracks.isEmpty()) null else p.tracks[p.tracks.size - 1]) else tl[tl.size - 1]
     val tonic = t?.tonic ?: 9
-    val key = Theory.noteName(tonic, Theory.useFlats(tonic, true)) + "m"
+    val note = Theory.noteName(tonic, Theory.useFlats(tonic, true))
+    // v20：旋法の名前を出す（例 "A PHRYGIAN"）
+    val modeName = if (p.ver >= 20 && t != null) Trk20.of(p, t).modeName else ""
+    val key = if (modeName.isNotEmpty()) "$note $modeName" else note + "m"
     val cam = Camelot.code(tonic, true)
     var blk = 0
     var barsLeft = 0
@@ -1433,7 +1451,7 @@ fun nowPlaying18(
         generated = true,
         stream = true,
         barsLeft = barsLeft,
-        morph = "$hookEn · $cam · $bpm BPM · $bn",
+        morph = "$hookEn · $cam · $bpm BPM · $bn" + (if (modeName.isNotEmpty()) " · $key" else ""),
         spectrum = bands,
         step = stepPos.toInt().coerceIn(0, 15),
         lanes = lanes18(p, bar),

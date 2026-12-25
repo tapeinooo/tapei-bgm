@@ -70,10 +70,10 @@ private class Kick18 {
     private var nPrev = 0f
     private val nz = Nz18(0x1F2E3D4C)
 
-    fun hit(v: Float, d: Int, ghost: Boolean) {
+    fun hit(v: Float, d: Int, ghost: Boolean, tune: Float = 0f) {
         val p = Dsg18.kickP[if (d < 0) 0 else if (d >= Dsg18.kickP.size) Dsg18.kickP.size - 1 else d]
         f = p[0]
-        fEnd = p[1]
+        fEnd = if (tune > 20f) tune else p[1]
         pc = Dsp.coef(if (ghost) p[2] * 0.7f else p[2])
         ad = Dsp.coef(p[3] * (if (ghost) 0.25f else 0.55f))
         vel = v
@@ -478,7 +478,7 @@ private class HookV {
     private var lp = 0f
     private var hpv = 0f
 
-    fun hit(t: Int, midi: Int, v: Float, c: Float, sd: Float, pan: Float, tm: Float) {
+    fun hit(t: Int, midi: Int, v: Float, c: Float, sd: Float, pan: Float, tm: Float, ch: Int = 0) {
         damp = 0.55f - 0.2f * tm
         fm = 1f + 0.35f * tm
         ty = t
@@ -500,8 +500,9 @@ private class HookV {
         val f = Dsp.mtof(midi)
         when (t) {
             0 -> {
-                for (k in 0 until 4) inc[k] = Dsp.mtof(midi + HCH[k]) / Dsp.SR * HDET[k]
-                dc = Dsp.coef(0.28f)
+                // v20：音階から積んだ和音（ch）。0 なら今までの m7
+                for (k in 0 until 4) inc[k] = Dsp.mtof(midi + (if (ch != 0) (ch ushr (6 * k)) and 63 else HCH[k])) / Dsp.SR * HDET[k]
+                dc = Dsp.coef(if (ch and (1 shl 27) != 0) 0.6f else 0.28f)
                 fdc = Dsp.coef(0.2f)
             }
             1 -> {
@@ -780,7 +781,7 @@ private class Rev19 {
  * v18 の音の心臓部（声・サイドチェイン・ドラムバス・ディレイ・マスターの軽いコンプ／リミッター）。
  * 流れ（Stream18Renderer）と試し聴き（PreviewPlayer18）が共有する。確保は作るときだけ。
  */
-internal class Core18(private val v19: Boolean = false) {
+internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false) {
     private val kick = Kick18()
     private val bass = Bass18()
     private val rum = Rumble18()
@@ -889,7 +890,7 @@ internal class Core18(private val v19: Boolean = false) {
     fun hit(e: E18) {
         when (e.ty) {
             E18.KICK -> {
-                kick.hit(e.v, e.n, e.a > 0.5f)
+                kick.hit(e.v, e.n, e.a > 0.5f, if (v20) e.b else 0f)
                 if (v19 && e.a <= 0.5f) {
                     resPh = 0f
                     resAtt = 0f
@@ -905,7 +906,7 @@ internal class Core18(private val v19: Boolean = false) {
             }
             E18.OPEN -> freeHat().hit(e.v, e.a, true, e.b)
             E18.PERC -> (if (v19 && e.x > 0.5f) counter else freePerc()).hit(e.n, e.v, e.a, e.b, e.c, e.d)
-            E18.HOOK -> freeHook().hit(e.n, e.a.toInt(), e.v, e.b, e.c, e.d, e.x)
+            E18.HOOK -> freeHook().hit(e.n, e.a.toInt(), e.v, e.b, e.c, e.d, e.x, if (v20) e.ch else 0)
             E18.AUTO -> {
                 if (e.v > 60f) bpm = e.v
                 fbT = e.a
@@ -1091,7 +1092,7 @@ private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f)
  */
 class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", val ver: Int = 18) : DjLive {
     private val plan = Plan18(startSeed, mask, ver)
-    private val core = Core18(ver >= 19)
+    private val core = Core18(ver >= 19, ver >= 20)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<E18>(512)
@@ -1245,7 +1246,7 @@ class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
         val off = pos
         for (i in head until pending.size) {
             val e = pending[i]
-            pending[i] = E18(e.t - off, e.ty, e.v, e.a, e.b, e.c, e.d, e.n, e.x)
+            pending[i] = E18(e.t - off, e.ty, e.v, e.a, e.b, e.c, e.d, e.n, e.x, e.ch)
         }
         for (r in recs) r.t -= off
         nextT -= off.toDouble()
@@ -1325,7 +1326,7 @@ class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
                 if (al > lv[7]) lv[7] = if (al > 1f) 1f else al
             } else if (slot >= 0) {
                 val gn = slotGain[slot]
-                val ee = if (gn < 0.999f) E18(e.t, e.ty, e.v * gn, e.a, e.b, e.c, e.d, e.n, e.x) else e
+                val ee = if (gn < 0.999f) E18(e.t, e.ty, e.v * gn, e.a, e.b, e.c, e.d, e.n, e.x, e.ch) else e
                 val lvv = ee.v * LS18[e.ty]
                 if (lvv > lv[slot]) lv[slot] = if (lvv > 1f) 1f else lvv
                 core.hit(ee)
