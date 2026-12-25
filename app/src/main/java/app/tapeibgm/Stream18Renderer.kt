@@ -463,6 +463,10 @@ private class HookV {
     private var gr = 1f
     private var send = 0f
     private var cut = 0.3f
+
+    // v19 の音色のゆれ（tm=0 なら v18 と同じ値）
+    private var damp = 0.55f
+    private var fm = 1f
     private val ph = FloatArray(4)
     private val inc = FloatArray(4)
     private var mph = 0f
@@ -474,7 +478,9 @@ private class HookV {
     private var lp = 0f
     private var hpv = 0f
 
-    fun hit(t: Int, midi: Int, v: Float, c: Float, sd: Float, pan: Float) {
+    fun hit(t: Int, midi: Int, v: Float, c: Float, sd: Float, pan: Float, tm: Float) {
+        damp = 0.55f - 0.2f * tm
+        fm = 1f + 0.35f * tm
         ty = t
         vel = v
         cut = c
@@ -542,7 +548,7 @@ private class HookV {
                     val fc = 160f + 2400f * cut * (0.25f + 0.75f * fenv)
                     val g = 2f * Dsp.sinT(fc / (2f * Dsp.SR))
                     low += g * band
-                    val high = s - low - 0.55f * band
+                    val high = s - low - damp * band
                     band += g * high
                     y = low
                     fenv *= fdc
@@ -552,7 +558,7 @@ private class HookV {
                     if (ph[0] >= 1f) ph[0] -= 1f
                     mph += minc
                     if (mph >= 1f) mph -= 1f
-                    val ix = (0.6f + 3.2f * cut) * ie * 0.159f
+                    val ix = (0.6f + 3.2f * cut) * ie * 0.159f * fm
                     ie *= idc
                     val s = Dsp.sinT(ph[0] + ix * Dsp.sinT(mph))
                     lp += (s - lp) * (0.05f + 0.5f * cut)
@@ -563,7 +569,7 @@ private class HookV {
                     if (ph[0] >= 1f) ph[0] -= 1f
                     mph += minc
                     if (mph >= 1f) mph -= 1f
-                    val ix = 4.5f * (0.5f + cut) * ie * 0.159f
+                    val ix = 4.5f * (0.5f + cut) * ie * 0.159f * fm
                     ie *= idc
                     var s = Dsp.sinT(ph[0] + ix * Dsp.sinT(mph))
                     hpv += (s - hpv) * 0.02f
@@ -579,7 +585,7 @@ private class HookV {
                     val fc = 180f + 1700f * cut * (0.2f + 0.8f * fenv)
                     val g = 2f * Dsp.sinT(fc / (2f * Dsp.SR))
                     low += g * band
-                    val high = s - low - 0.55f * band
+                    val high = s - low - damp * band
                     band += g * high
                     y = low + Dsp.sinT(ph[0]) * 0.22f
                     fenv *= fdc
@@ -667,11 +673,114 @@ private class Dly18 {
     }
 }
 
+/** v19：暗いクラップ／スネア。10ms おきの 3 つの短いノイズ＋しっぽを 1.5kHz 付近の帯域に通し、200Hz の胴を少し足して歪ませる */
+private class Clap19 {
+    var on = false
+    private var k = 0
+    private var env = 0f
+    private var dc = 0.999f
+    private var vel = 0f
+    private var low = 0f
+    private var band = 0f
+    private var bph = 0f
+    private var be = 0f
+    private val burst = Dsp.coef(0.004f)
+    private val bodyDc = Dsp.coef(0.025f)
+    private val gc = 2f * Dsp.sinT(1500f / (2f * Dsp.SR))
+    private val nz = Nz18(0x6C078965)
+
+    fun hit(v: Float, tau: Float) {
+        k = 0
+        env = 1f
+        vel = v
+        dc = Dsp.coef(if (tau > 0.01f) tau else 0.05f)
+        bph = 0f
+        be = 1f
+        on = true
+    }
+
+    fun render(o: FloatArray, a: Int, b: Int) {
+        if (!on) return
+        var i = a
+        while (i < b) {
+            if (k == 441 || k == 882) env = 1f
+            if (k == 1150) env = 0.8f
+            val n = nz.next()
+            low += gc * band
+            val high = n - low - 0.7f * band
+            band += gc * high
+            bph += 200f / Dsp.SR
+            if (bph >= 1f) bph -= 1f
+            val s = band * env * 0.9f + Dsp.sinT(bph) * be * 0.3f
+            o[i] += sat18(s * 1.8f) * vel * 0.5f
+            env *= if (k < 1150) burst else dc
+            be *= bodyDc
+            k++
+            i++
+        }
+        if (k > 1500 && env < 0.002f) on = false
+    }
+}
+
+/** v19：暗い残響（プリディレイ 20ms・4 本の櫛形＋左右 2 段のオールパス。約 1.5 秒。低域と高域を切る） */
+private class Rev19 {
+    private val pre = FloatArray(882)
+    private var pi = 0
+    private val lens = intArrayOf(1423, 1557, 1617, 1801)
+    private val comb = Array(4) { FloatArray(lens[it]) }
+    private val ci = IntArray(4)
+    private val st = FloatArray(4)
+    private val gain = FloatArray(4) { Math.pow(10.0, -3.0 * lens[it] / (Dsp.SRD * 1.5)).toFloat() }
+    private val c = FloatArray(4)
+    private val apL = arrayOf(FloatArray(347), FloatArray(113))
+    private val apR = arrayOf(FloatArray(379), FloatArray(131))
+    private val iL = IntArray(2)
+    private val iR = IntArray(2)
+    private var hp = 0f
+    private var lpL = 0f
+    private var lpR = 0f
+    var outL = 0f
+    var outR = 0f
+
+    private fun ap(buf: Array<FloatArray>, ix: IntArray, x: Float): Float {
+        var v = x
+        for (k in 0 until 2) {
+            val bk = buf[k]
+            val d = bk[ix[k]]
+            val y = d - v
+            bk[ix[k]] = v + d * 0.5f
+            ix[k] = if (ix[k] + 1 >= bk.size) 0 else ix[k] + 1
+            v = y
+        }
+        return v
+    }
+
+    fun process(x: Float) {
+        val d = pre[pi]
+        pre[pi] = x
+        pi = if (pi + 1 >= pre.size) 0 else pi + 1
+        hp += (d - hp) * 0.035f
+        val inp = (d - hp) * 0.3f + 1e-18f
+        for (k in 0 until 4) {
+            val bk = comb[k]
+            val o = bk[ci[k]]
+            st[k] += (o - st[k]) * 0.6f
+            bk[ci[k]] = inp + st[k] * gain[k]
+            ci[k] = if (ci[k] + 1 >= bk.size) 0 else ci[k] + 1
+            c[k] = o
+        }
+        lpL += (ap(apL, iL, c[0] + c[1] + c[2] + c[3]) - lpL) * 0.57f
+        lpR += (ap(apR, iR, c[0] - c[1] + c[2] - c[3]) - lpR) * 0.57f
+        outL = lpL
+        outR = lpR
+    }
+}
+
 /**
  * v18 の音の心臓部（声・サイドチェイン・ドラムバス・ディレイ・マスターの軽いコンプ／リミッター）。
  * 流れ（Stream18Renderer）と試し聴き（PreviewPlayer18）が共有する。確保は作るときだけ。
  */
-internal class Core18 {
+internal class Core18(private val v19: Boolean = false) {
     private val kick = Kick18()
     private val bass = Bass18()
     private val rum = Rumble18()
@@ -681,6 +790,23 @@ internal class Core18 {
     private val hats = Array(6) { HatV(0x2545F491 + it * 7919) }
     private val percs = Array(6) { PercV(0x1B873593 + it * 6151) }
     private val hooks = Array(6) { HookV() }
+    // v19 だけの声とバス
+    private val clap = Clap19()
+    private val counter = PercV(0x3C6EF372)
+    private val room19: Rev19? = if (v19) Rev19() else null
+    private val pl = FloatArray(Dsp.MAXB)
+    private val pr = FloatArray(Dsp.MAXB)
+    private val ql = FloatArray(Dsp.MAXB)
+    private val qr = FloatArray(Dsp.MAXB)
+    private val cb = FloatArray(Dsp.MAXB)
+    private var resF = 50f
+    private var resPh = 0f
+    private var resAmp = 0f
+    private var resAtt = 0f
+    private val resDc = Dsp.coef(0.12f)
+    private var hsL = 0f
+    private var hsR = 0f
+
     private var hRound = 0
     private var pRound = 0
     private var kRound = 0
@@ -730,6 +856,13 @@ internal class Core18 {
         kl.fill(0f, 0, n)
         kr.fill(0f, 0, n)
         sn.fill(0f, 0, n)
+        if (v19) {
+            pl.fill(0f, 0, n)
+            pr.fill(0f, 0, n)
+            ql.fill(0f, 0, n)
+            qr.fill(0f, 0, n)
+            cb.fill(0f, 0, n)
+        }
     }
 
     private fun freeHat(): HatV {
@@ -755,7 +888,15 @@ internal class Core18 {
 
     fun hit(e: E18) {
         when (e.ty) {
-            E18.KICK -> kick.hit(e.v, e.n, e.a > 0.5f)
+            E18.KICK -> {
+                kick.hit(e.v, e.n, e.a > 0.5f)
+                if (v19 && e.a <= 0.5f) {
+                    resPh = 0f
+                    resAtt = 0f
+                    resAmp = e.v * 0.07f
+                }
+            }
+            E18.CLAP -> clap.hit(e.v, e.a)
             E18.RUMT -> rum.pulse(e.v)
             E18.BASS -> bass.hit(e.a, e.v, e.b, e.c)
             E18.HAT -> {
@@ -763,8 +904,8 @@ internal class Core18 {
                 freeHat().hit(e.v, e.a, false, e.b)
             }
             E18.OPEN -> freeHat().hit(e.v, e.a, true, e.b)
-            E18.PERC -> freePerc().hit(e.n, e.v, e.a, e.b, e.c, e.d)
-            E18.HOOK -> freeHook().hit(e.n, e.a.toInt(), e.v, e.b, e.c, e.d)
+            E18.PERC -> (if (v19 && e.x > 0.5f) counter else freePerc()).hit(e.n, e.v, e.a, e.b, e.c, e.d)
+            E18.HOOK -> freeHook().hit(e.n, e.a.toInt(), e.v, e.b, e.c, e.d, e.x)
             E18.AUTO -> {
                 if (e.v > 60f) bpm = e.v
                 fbT = e.a
@@ -773,6 +914,7 @@ internal class Core18 {
                 dBeats = e.d
                 atmo.type = (e.n and 7) - 1
                 if (e.x > 20f) {
+                    resF = e.x
                     atmo.freq = e.x * 4f
                     rum.setDesign(e.n shr 3, e.x)
                 }
@@ -784,11 +926,30 @@ internal class Core18 {
         kick.render(kb, ke, a, b)
         bass.render(bb, be, a, b)
         for (h in hats) h.render(hl, hr, a, b)
-        for (p in percs) p.render(hl, hr, a, b)
+        if (v19) {
+            for (p in percs) p.render(pl, pr, a, b)
+            counter.render(ql, qr, a, b)
+            clap.render(cb, a, b)
+            // キーの根音に合わせた、ごく小さな短い共鳴
+            if (resAmp > 0.0004f) for (i in a until b) {
+                resPh += resF / Dsp.SR
+                if (resPh >= 1f) resPh -= 1f
+                if (resAtt < 1f) resAtt = minOf(1f, resAtt + 0.004f)
+                kb[i] += Dsp.sinT(resPh) * resAmp * resAtt
+                resAmp *= resDc
+            }
+        } else {
+            for (p in percs) p.render(hl, hr, a, b)
+        }
         for (h in hooks) h.render(kl, kr, sn, a, b)
     }
 
     fun mix(oL: FloatArray, oR: FloatArray, n: Int) {
+        val room = room19
+        if (room != null) {
+            mix19(room, oL, oR, n)
+            return
+        }
         dly.target = dBeats * 60f / (if (bpm > 60f) bpm else 124f) * Dsp.SR
         fbC += (fbT - fbC) * 0.05f
         dly.fb = if (fbC > 0.6f) 0.6f else fbC
@@ -847,19 +1008,90 @@ internal class Core18 {
             oR[i] = yr * g
         }
     }
+
+    /** v19 のミックス：暗いハット・軽いサイドチェイン・暗い残響 */
+    private fun mix19(room: Rev19, oL: FloatArray, oR: FloatArray, n: Int) {
+        dly.target = dBeats * 60f / (if (bpm > 60f) bpm else 124f) * Dsp.SR
+        fbC += (fbT - fbC) * 0.05f
+        dly.fb = if (fbC > 0.6f) 0.6f else fbC
+        for (i in 0 until n) {
+            // サイドチェイン：キックの強さに合わせて、ベース・フック・雰囲気・ランブルを引っ込める（立ち上がりは速く、戻りはゆっくり）
+            val tg = ke[i] * 3.2f
+            val tgt = if (tg > 1f) 1f else tg
+            scF += (tgt - scF) * (if (tgt > scF) 0.35f else 0.00028f)
+            scS += (tgt - scS) * (if (tgt > scS) 0.35f else 0.00013f)
+            rumC += (rumT - rumC) * 0.0004f
+            atmoC += (atmoT - atmoC) * 0.0004f
+
+            val kk = kb[i]
+            val rm = rum.process(kk) * rumC * (1f - 0.95f * scS)
+            val bs = bb[i] * (1f - 0.45f * scF)
+            var at = 0f
+            if (atmoC > 0.0003f) at = atmo.next() * atmoC * (1f - 0.3f * scF)
+
+            // ドラムバス：キックとハット・パーカッションを 1 つにして、やさしく飽和＋短い共有ルーム
+            // ハットの高域を少し下げる（9kHz より上が約 4dB 下）
+            hsL += (hl[i] - hsL) * 0.55f
+            hsR += (hr[i] - hsR) * 0.55f
+            val tl = hl[i] - 0.4f * (hl[i] - hsL)
+            val tr = hr[i] - 0.4f * (hr[i] - hsR)
+            val h0 = (tl + pl[i] + ql[i]) * 0.5f
+            val h1 = (tr + pr[i] + qr[i]) * 0.5f
+            val dl = sat18((kk * 0.9f + h0) * 1.1f) * 0.9f
+            val dr = sat18((kk * 0.9f + h1) * 1.1f) * 0.9f
+            rev.process((h0 + h1) * 0.4f)
+
+            // フックのディレイ：低域を切って、グルーヴの一部として鳴らす
+            dhp += (sn[i] - dhp) * 0.05f
+            dly.process(sn[i] - dhp)
+            val hk = 1f - 0.25f * scF
+
+            // 暗い残響への送り：クラップ 0.35・打楽器 0.15・フック 0.18・合いの手 0.25・ハット 0.05
+            room.process(
+                cb[i] * 0.35f + (pl[i] + pr[i]) * 0.075f + (kl[i] + kr[i]) * 0.09f + (ql[i] + qr[i]) * 0.125f + (tl + tr) * 0.025f
+            )
+
+            var l = dl + cb[i] + room.outL * 0.6f + bs + rm + at + kl[i] * 0.55f * hk + rev.outL * 0.06f + dly.outL * 0.7f * hk
+            var r = dr + cb[i] + room.outR * 0.6f + bs + rm + at + kr[i] * 0.55f * hk + rev.outR * 0.06f + dly.outR * 0.7f * hk
+
+            // マスター：やさしいコンプ（リミッター）
+            val al = abs(l)
+            val ar = abs(r)
+            val pk = if (al > ar) al else ar
+            menv += (pk - menv) * (if (pk > menv) 0.05f else 0.0002f)
+            val gt = if (menv > 0.7f) (0.7f + (menv - 0.7f) * 0.3f) / menv else 1f
+            mg += (gt - mg) * (if (gt < mg) 0.01f else 0.0005f)
+            l = sat18(l * mg)
+            r = sat18(r * mg)
+
+            val yl = l - dcXL + 0.9985f * dcYL
+            dcXL = l
+            dcYL = yl
+            val yr = r - dcXR + 0.9985f * dcYR
+            dcXR = r
+            dcYR = yr
+            var g = 0.95f
+            if (fadeN < 2000) {
+                g = 0.95f * fadeN / 2000f
+                fadeN++
+            }
+            oL[i] = yl * g
+            oR[i] = yr * g
+        }
+    }
 }
 
 private class BarRec18(var t: Int, val bar: Int, val barSamples: Double, val bpm: Int)
 
-private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f)
+private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f)
 
 /**
  * v18 の再生。トラックの計画（Plan18）から小節ごとの演奏データ（Gen18）を作り、Core18 で鳴らす。
  * Engine・AiDj には DjLive として見える。
  */
-class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "") : DjLive {
-    private val plan = Plan18(startSeed, mask)
-    private val core = Core18()
+class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", val ver: Int = 18) : DjLive {
+    private val plan = Plan18(startSeed, mask, ver)
+    private val core = Core18(ver >= 19)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<E18>(512)
@@ -1057,6 +1289,7 @@ class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
         E18.HAT -> 3
         E18.OPEN -> 4
         E18.PERC -> 5
+        E18.CLAP -> 5
         E18.HOOK -> 6
         else -> -1
     }
