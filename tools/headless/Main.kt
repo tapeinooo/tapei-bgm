@@ -123,7 +123,7 @@ private fun render(a: Args, out: File, barsOut: File?) {
             val mode = if (a.ver >= 20) Trk20.of(plan, tk).modeName else "minor"
             val key = Theory.noteName(tk.tonic, Theory.useFlats(tk.tonic, true))
             if (bars.isNotEmpty()) bars.append(",\n")
-            bars.append("""{"bar":$bar,"sample":$t,"bpm":${"%.2f".format(bpm)},"track":${tk.idx},"rb":$rb,"len":${tk.len},"block":"$block","bass":"$groove","hook":"$hook","key":"$key","mode":"$mode","ref":"$ref","req":${plan.effMode}}""")
+            bars.append("""{"bar":$bar,"sample":$t,"bpm":${"%.2f".format(bpm)},"track":${tk.idx},"rb":$rb,"len":${tk.len},"block":"$block","bass":"$groove","hook":"$hook","key":"$key","mode":"$mode","ref":"$ref","int":${"%.2f".format(z?.ref?.intensity ?: -1f)},"thin":${z?.ref?.thinned == true},"req":${plan.effMode}}""")
             if (bar % 8 == 0) {
                 val sec = t.toDouble() / SR
                 println("bar %4d  %2d:%05.2f  track %d (%3d/%3d)  %-9s %6.2f BPM  bass=%-10s hook=%-14s %s %s  mood=%s".format(
@@ -137,7 +137,31 @@ private fun render(a: Args, out: File, barsOut: File?) {
     barsOut?.writeText("[\n$bars\n]\n")
 }
 
+/** --intensity：内蔵の型の激しさ（v25）の分布と、ムードごとに選ばれる重みの割合を出す */
+private fun printIntensity(presets: File) {
+    RefPresets.loader = { presets.readText() }
+    val all = RefPresets.base().map { Ref25.intensity(it.data) }
+    val sorted = all.sorted()
+    println("presets=${all.size} min=%.2f p10=%.2f p25=%.2f p50=%.2f p75=%.2f p90=%.2f max=%.2f".format(
+        sorted.first(), sorted[all.size / 10], sorted[all.size / 4], sorted[all.size / 2], sorted[all.size * 3 / 4], sorted[all.size * 9 / 10], sorted.last()))
+    for (i in 0 until 20) {
+        val n = all.count { minOf(19, (it * 20f).toInt()) == i }
+        println("%.2f-%.2f %4d %s".format(i / 20f, (i + 1) / 20f, n, "#".repeat((n + 1) / 2)))
+    }
+    for (m in Req10.names.indices) {
+        val w = all.map { Ref25.weight(0, it, m) }
+        val sum = w.sum()
+        var mean = 0f
+        for (i in all.indices) mean += all[i] * w[i] / sum
+        println("${Req10.en[m]} target=%.2f excluded=%d weighted-mean=%.2f".format(Ref25.target(m), w.count { it == 0f }, mean))
+    }
+}
+
 fun main(argv: Array<String>) {
+    if (argv.firstOrNull() == "--intensity") {
+        printIntensity(File(argv.getOrNull(1) ?: defaultPresets()))
+        return
+    }
     val a = parse(argv)
     a.out.absoluteFile.parentFile.mkdirs()
     Prefs.init(android.content.Context())

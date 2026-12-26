@@ -17,6 +17,8 @@ sys.path.insert(0, str(HERE))
 from schema import sanitize  # noqa: E402
 
 SRC = HERE / "data" / "styles.jsonl"
+# 別チャンネルの結果（data_*/styles.jsonl）も合わせる
+SRCS = [SRC] + sorted(HERE.glob("data_*/styles.jsonl"))
 OUT = HERE.parent.parent / "app" / "src" / "main" / "assets" / "ref_presets.json"
 # 名前に使ってよい、曲の感じを表すふつうの言葉。ほかの言葉（曲名・人名・レーベル名かもしれないもの）は落とす
 WORDS = set("""
@@ -81,7 +83,7 @@ def main():
     args = ap.parse_args()
 
     rows, bad = [], 0
-    for line in SRC.read_text(encoding="utf-8").splitlines():
+    for line in [l for f in SRCS for l in f.read_text(encoding="utf-8").splitlines()]:
         if not line.strip():
             continue
         try:

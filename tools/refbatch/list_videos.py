@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """チャンネルの公開動画と曲目を data/videos.json に集める。"""
 import argparse
+import os
 import json
 import re
 import sys
@@ -8,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from common import VIDEOS, http_text, load, save
 
-CHANNEL = "https://www.youtube.com/@VantaVoidAudio"
-CHANNEL_ID = "UCqIAjSb1yBquuterfgzp9qw"
+CHANNEL = os.environ.get("REFBATCH_CHANNEL", "https://www.youtube.com/@VantaVoidAudio")
+CHANNEL_ID = os.environ.get("REFBATCH_CHANNEL_ID", "UCqIAjSb1yBquuterfgzp9qw")
 TIME_RE = re.compile(r"(?:^|[\s\[(])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\d:])")
 
 

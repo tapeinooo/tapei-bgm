@@ -394,6 +394,8 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         Hint("はじまりの雰囲気。おまかせはDJにお願いします。")
                     }
 
+                    RefUseSection()
+
                     SetPanel("雰囲気", accent = Pal.Purple) {
                         ChipGrid(Fl9.N, 2, 130.dp) { k, mod ->
                             val id = Fl9.ids[k]
@@ -738,11 +740,32 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
     }
 }
 
+/** 参考曲の型を使うかと、その割合（再生タブ） */
+@Composable
+private fun RefUseSection() {
+    var on by remember { mutableStateOf(Prefs.refOn) }
+    var share by remember { mutableIntStateOf(Prefs.refShare) }
+    SetPanel("参考曲の型", accent = Pal.Mint) {
+        SwitchRow("参考曲の型を使う", on) {
+            on = it
+            Prefs.refOn = it
+        }
+        Text("参考の型を使う割合：${share}%", color = if (on) Pal.Text else Pal.Muted, fontSize = SetType.body)
+        PxSlider(share / 100f, {
+            val v = Math.round(it * 20f).coerceIn(0, 20) * 5
+            if (v != share) {
+                share = v
+                Prefs.refShare = v
+            }
+        }, height = SetTouch)
+        Hint("オフにすると、型を使わずに曲を作ります")
+    }
+}
+
 /** 参考曲：URL を貼って型を覚えさせる欄と、覚えた型の一覧 */
 @Composable
 private fun RefSection() {
     var url by remember { mutableStateOf("") }
-    var share by remember { mutableIntStateOf(Prefs.refShare) }
     var confirmId by remember { mutableStateOf("") }
     var presetsOn by remember { mutableStateOf(Prefs.refPresetsOn) }
     val presetCount = remember { RefPresets.count() }
@@ -761,15 +784,7 @@ private fun RefSection() {
         }
         if (status.isNotEmpty()) Hint(status, Pal.Amber)
 
-        Text("参考の型を使う割合：${share}%", color = Pal.Text, fontSize = SetType.body)
-        PxSlider(share / 100f, {
-            val v = Math.round(it * 20f).coerceIn(0, 20) * 5
-            if (v != share) {
-                share = v
-                Prefs.refShare = v
-            }
-        }, height = SetTouch)
-        Hint("覚えた型と内蔵の型を、この割合で曲作りに使います。次のトラックから効きます。")
+        Hint("型を使うかどうかと、使う割合は「再生」タブで決めます。次のトラックから効きます。")
         SwitchRow("内蔵の型：${presetCount} 個", presetsOn) {
             presetsOn = it
             Prefs.refPresetsOn = it

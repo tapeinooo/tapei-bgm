@@ -701,9 +701,9 @@ class Plan18(val seed: Long, mask: Long, val ver: Int = 18) {
     }
 
     /** v24：このトラックの型。ログにあればそれ、なければいま選んでログに残す */
-    private fun refFor(idx: Int): RefPick? {
+    private fun refFor(idx: Int, mood: Int): RefPick? {
         if (refPicks.containsKey(idx)) return refPicks[idx]
-        var pick = Ref24Pick.choose(seed, idx)
+        var pick = Ref24Pick.choose(seed, idx, ver, mood)
         val d = Dir10(phrase, "t")
         d.nz = idx
         if (pick != null) {
@@ -975,8 +975,9 @@ class Plan18(val seed: Long, mask: Long, val ver: Int = 18) {
         if (!ex[7]) for (i in 1..2) aw[i] *= bf("I" + (i - 1))
         val ai0 = pickW(r, aw)
 
-        // v24：型を使うか（乱数は引かない）
-        val rf = if (ver >= 24) refFor(idx)?.let { Ref24(it, Trk22.keyOf(seed, idx)) } else null
+        // v24：型を使うか（乱数は引かない）。v25：おまかせは自分の目標を持つ（自動のおやすみを除く）
+        val refMood = if (reqMode == 0 && mode != 5) 0 else mode
+        val rf = if (ver >= 24) refFor(idx, refMood)?.let { Ref24(it, Trk22.keyOf(seed, idx), ver, refMood) } else null
 
         // 長さ
         val minutes = if (sceneLen == 0) 4 else if (sceneLen == 2) 8 else 6
@@ -1281,6 +1282,7 @@ object Gen18 {
                     val inRoll = roll && s >= 12
                     var add16 = m.active(Micro19.HAT16, rb) && (s and 1) == 1 && t.hatPat[s] == 0
                     // v21：16 分の飾りは最大 8 小節続けて、4 小節は休む
+                    if (rf?.thinned == true) add16 = false
                     if (add16 && p.ver >= 21 && x != null && (rb + (h10(0, x.key, 2102) * 3f).toInt() * 4) % 12 >= 8) add16 = false
                     if (!inRoll && !add16) continue
                     // もともと鳴るハットには重ねない
@@ -1299,7 +1301,7 @@ object Gen18 {
                 }
             }
             // v23：編成に 16 分がある 4 小節は、左右に散る細かいハット
-            if (cell != null && cell.hat16 && g[3] > 0.001f) {
+            if (cell != null && cell.hat16 && rf?.thinned != true && g[3] > 0.001f) {
                 for (s in 1 until 16 step 2) {
                     if (t.hatPat[s] > 0) continue
                     val vv = 0.34f * g[3] * mm[1] * jit22(b, s, z!!.key, 2301) * (rf?.hatGain ?: 1f)

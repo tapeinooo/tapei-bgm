@@ -8,7 +8,8 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE / "data"
+# 別のチャンネルは REFBATCH_DATA=data_<名前> で別のフォルダに分ける
+DATA = HERE / os.environ.get("REFBATCH_DATA", "data")
 RAW = DATA / "raw"
 VIDEOS = DATA / "videos.json"
 PLAN = DATA / "plan.json"

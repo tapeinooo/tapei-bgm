@@ -286,7 +286,8 @@ object Engine {
         val delta = (if (added != 0) sign else 0) - before
         if (ref.isNotEmpty() && delta != 0) {
             Prefs.likeRef(ref, delta)
-            if (added != 0) refRated[added] = Pair(ref, delta)
+            // 「元に戻す」は、この評価の分（sign）だけを戻す
+            if (added != 0) refRated[added] = Pair(ref, sign)
         }
         if (c == null) return
         if (removed != 0) c.removeRating(removed)

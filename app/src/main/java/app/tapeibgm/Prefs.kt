@@ -69,6 +69,11 @@ object Prefs {
         get() = p().getInt("ref_share", 50).coerceIn(0, 100)
         set(v) = p().edit().putInt("ref_share", v.coerceIn(0, 100)).apply()
 
+    /** 参考曲の型を曲作りに使うか（オフは割合 0 と同じ） */
+    var refOn: Boolean
+        get() = p().getBoolean("ref_on", true)
+        set(v) = p().edit().putBoolean("ref_on", v).apply()
+
     /** 覚えた順（古いものが先） */
     @Synchronized
     fun refStyles(): List<RefStyle> {
@@ -115,10 +120,10 @@ object Prefs {
         saveRefStyles(refStyles().filter { it.id != id })
     }
 
-    /** この型から作った曲が「いい」と言われたとき（曲作りで使う版から呼ぶ） */
+    /** この型から作った曲に 👍👎 が付いたとき（👎 は 0 より下へ、-5 まで） */
     @Synchronized
     fun likeRefStyle(id: String, delta: Int = 1) {
-        saveRefStyles(refStyles().map { if (it.id == id) it.copy(likes = maxOf(0, it.likes + delta)) else it })
+        saveRefStyles(refStyles().map { if (it.id == id) it.copy(likes = maxOf(-5, it.likes + delta)) else it })
     }
 
     /** 内蔵の型を曲作りに使うか */
@@ -144,7 +149,7 @@ object Prefs {
         return out
     }
 
-    /** 型の点を足す（覚えた型でも内蔵の型でも。0 より下げない） */
+    /** 型の点を足す（覚えた型でも内蔵の型でも。-5 より下げない） */
     @Synchronized
     fun likeRef(id: String, delta: Int) {
         if (refStyles().any { it.id == id }) {
@@ -154,7 +159,7 @@ object Prefs {
         if (!id.startsWith("p")) return
         val o = JSONObject()
         for ((k, v) in presetLikes()) o.put(k, v)
-        o.put(id, maxOf(0, o.optInt(id, 0) + delta))
+        o.put(id, maxOf(-5, o.optInt(id, 0) + delta))
         p().edit().putString("ref_preset_likes", o.toString()).apply()
     }
 

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * v24：参考曲の「型」（覚えた型・内蔵の型）からトラックを作る。判断は h10（salt 2400〜2499）だけで、古い Random は引かない。
+ * v24：参考曲の「型」（覚えた型・内蔵の型）からトラックを作る（v25 の選び方は Ref25.kt）。判断は h10（salt 2400〜2499）だけで、古い Random は引かない。
  * 型を使わないトラックと ver≤23 はこのファイルの結果を使わない。選んだ型の中身は流れのログに残す（★ を同じ音で鳴らすため）。
  */
 class RefPick(val id: String, val name: String, val data: JSONObject)
@@ -39,7 +39,8 @@ object RefPresets {
 
 object Ref24Pick {
     /** このトラックを型から作るなら、その型（使わないなら null） */
-    fun choose(seed: Long, idx: Int): RefPick? {
+    fun choose(seed: Long, idx: Int, ver: Int, mood: Int): RefPick? {
+        if (!Prefs.refOn) return null
         val key = Trk22.keyOf(seed, idx)
         if (h10(0, key, 2400) >= Prefs.refShare / 100f) return null
         val pool = ArrayList<RefStyle>()
@@ -49,14 +50,20 @@ object Ref24Pick {
             for (r in RefPresets.base()) pool.add(r.copy(likes = likes[r.id] ?: 0))
         }
         if (pool.isEmpty()) return null
+        // v25：ムードの激しさに近い型ほど選ぶ。v24 は点だけ
+        val w = FloatArray(pool.size) {
+            val r = pool[it]
+            if (ver >= 25) Ref25.weight(r.likes, Ref25.intensityOf(r.id, r.data), mood) else 1f + r.likes.coerceIn(0, 5)
+        }
         var sum = 0f
-        for (r in pool) sum += 1f + r.likes.coerceIn(0, 5)
+        for (x in w) sum += x
+        if (sum <= 0f) return null
         var u = h10(1, key, 2401) * sum
-        var pick = pool[pool.size - 1]
-        for (r in pool) {
-            u -= 1f + r.likes.coerceIn(0, 5)
+        var pick = pool[w.indexOfLast { it > 0f }]
+        for (i in pool.indices) {
+            u -= w[i]
             if (u < 0f) {
-                pick = r
+                pick = pool[i]
                 break
             }
         }
@@ -71,16 +78,25 @@ object Ref24Pick {
 }
 
 /** 1 トラックぶんの、型をエンジンの形にしたもの。同じ (型, key) なら必ず同じになる */
-class Ref24(val pick: RefPick, private val key: Int) {
+class Ref24(val pick: RefPick, private val key: Int, ver: Int = 24, mood: Int = 0) {
     private val d = pick.data
     private val bassO = d.optJSONObject("bass") ?: JSONObject()
     private val hookO = d.optJSONObject("hook") ?: JSONObject()
 
     val name: String = pick.name
 
-    /** テンポ（±1 の揺らしのあと 121〜127） */
+    /** v25：この型の激しさ（0〜1） */
+    val intensity: Float = Ref25.intensityOf(pick.id, d)
+
+    /** v25：落ち着いたムードで使う（テンポは 125 まで） */
+    private val calm = ver >= 25 && Ref25.calm(mood)
+
+    /** v25：ムードの目標より激しい型は、16 分の刻みを間引き、飾りの 16 分も足さない */
+    val thinned: Boolean = calm && intensity > Ref25.target(mood) + 0.2f
+
+    /** テンポ（±1 の揺らしのあと 121〜127。v25 の落ち着いたムードは 125 まで） */
     val bpm: Float = (d.optDouble("bpm", 124.0).toFloat() +
-        h10(0, key, 2402).let { if (it < 0.33f) -1f else if (it > 0.66f) 1f else 0f }).coerceIn(121f, 127f)
+        h10(0, key, 2402).let { if (it < 0.33f) -1f else if (it > 0.66f) 1f else 0f }).coerceIn(121f, if (calm) 125f else 127f)
 
     /** 裏の 16 分の遅れ（1 ステップに対する割合） */
     val swing: Float = d.optDouble("swing", 0.0).toFloat().coerceIn(0f, 0.16f)
@@ -269,7 +285,8 @@ class Ref24(val pick: RefPick, private val key: Int) {
     /** ハット（閉じ・開き）と打楽器をトラックに入れる */
     fun drums(t: Track18) {
         val hats = d.optJSONObject("hats")
-        val closed = normalize(grid(hats?.optJSONArray("closed")), 88)
+        var closed = normalize(grid(hats?.optJSONArray("closed")), 88)
+        if (thinned) closed = Ref25.thin(closed)
         val open = normalize(grid(hats?.optJSONArray("open")), 84)
         // 強弱の並びを 1 つずらす（置き場所は変えない）
         val pos = (0 until 16).filter { closed[it] > 0 }
@@ -279,7 +296,7 @@ class Ref24(val pick: RefPick, private val key: Int) {
         var sum = 0f
         for (s in 0 until 16) if (open[s] == 0) sum += (rotated[s] / 127f) * (rotated[s] / 127f)
         for (s in intArrayOf(3, 7, 11, 15, 1, 5, 9, 13)) {
-            if (sum >= 2.2f) break
+            if (thinned || sum >= 2.2f) break
             if (rotated[s] != 0 || open[s] != 0) continue
             rotated[s] = 62
             sum += (62 / 127f) * (62 / 127f)
@@ -287,14 +304,16 @@ class Ref24(val pick: RefPick, private val key: Int) {
         // 開きのハットが少ない型は、ハット全体を少し大きくする（組み込みの型と同じくらいの量へ）
         var total = sum
         for (v in open) total += 3f * (v / 127f) * (v / 127f)
-        hatGain = kotlin.math.sqrt(7.5f / maxOf(1f, total)).coerceIn(0.9f, 1.9f)
+        hatGain = kotlin.math.sqrt(7.5f / maxOf(1f, total)).coerceIn(0.9f, if (thinned) 1.2f else 1.9f)
         t.hatPat = rotated
         t.openPat = open
 
-        val pg = normalize(strongest(grid(d.optJSONObject("perc")?.optJSONArray("grid")), 8), 96)
+        var pg = normalize(strongest(grid(d.optJSONObject("perc")?.optJSONArray("grid")), 8), 96)
+        // 16 分の打楽器は、間引く前の全体（8 打にしぼる前）から強いところを選ぶ
+        if (thinned) pg = strongest(Ref25.thin(normalize(grid(d.optJSONObject("perc")?.optJSONArray("grid")), 96)), 8)
         val var2 = pg.copyOf()
         val free = intArrayOf(3, 7, 11, 15, 5, 13).filter { var2[it] == 0 }
-        if (free.isNotEmpty() && pg.any { it > 0 }) var2[free[(h10(0, key, 2406) * free.size).toInt().coerceIn(0, free.size - 1)]] = 46
+        if (!thinned && free.isNotEmpty() && pg.any { it > 0 }) var2[free[(h10(0, key, 2406) * free.size).toInt().coerceIn(0, free.size - 1)]] = 46
         t.percNum = -1
         t.percAi = null
         t.percDm = 1f
