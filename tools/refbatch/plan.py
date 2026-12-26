@@ -57,6 +57,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-video", type=int, default=8)
     ap.add_argument("--no-list-clips", type=int, default=6)
+    ap.add_argument("--all", action="store_true", help="曲目のある動画は全曲（60 秒以上の曲）、ない動画は --no-list-clips 区間")
     ap.add_argument("--first", action="store_true", help="各動画の最初の曲だけ（4 本ずつまとめて 1 回で聴く）")
     ap.add_argument("--budget-hours", type=float, default=7.0, help="1 日に送る区間の合計の上限")
     a = ap.parse_args()
@@ -66,7 +67,19 @@ def main():
     data = load(VIDEOS)
     if not data:
         sys.exit("先に list_videos.py を動かしてください")
-    if a.first:
+    if a.all:
+        clips = []
+        for v in data["videos"]:
+            ts = [t for t in v["tracks"] if t["end"] - t["start"] >= 60]
+            if not ts:
+                clips += video_clips(dict(v, tracks=[]), 1, a.no_list_clips)
+                continue
+            for t in ts:
+                st = int(t["start"] + 0.4 * (t["end"] - t["start"]))
+                st = max(t["start"], min(st, t["end"] - CLIP_SEC))
+                clips.append({"id": clip_id(v["id"], st), "videoId": v["id"], "start": st,
+                              "end": min(st + CLIP_SEC, t["end"], v["length"]), "trackTitle": t["title"], "n": len(clips)})
+    elif a.first:
         clips = [c for v in data["videos"] for c in first_clip(v)]
     else:
         clips = [c for v in data["videos"] for c in video_clips(v, a.per_video, a.no_list_clips)]
