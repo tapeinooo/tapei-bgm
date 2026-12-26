@@ -39,6 +39,8 @@ surge swing swinging synth tape tech techno tense tension texture textured thick
 trippy tunnel twilight under underground urban velvet vibe vibes vintage void walking warehouse warm water wave waves weighted
 wet white wide wild winding wonky wood woody
 """.split())
+# 参考にしたチャンネルの名前に使われている言葉は、型の名前に使わない
+WORDS -= {"noir", "vanta", "void"}
 # 型を分ける言葉だけでは名前にならないときの足し言葉
 FALLBACK = {"toms": "TOM", "conga": "CONGA", "shaker": "SHAKER", "rim": "RIM", "ride": "RIDE", "metal": "METAL"}
 
