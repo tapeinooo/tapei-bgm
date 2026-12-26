@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.withContext
 
 /**
@@ -95,10 +98,10 @@ fun UpdateSection() {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var message by remember { mutableStateOf("") }
-    PxPanel("更新", accent = Pal.Amber) {
+    SetPanel(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("版 v${BuildConfig.VERSION_NAME}", color = Pal.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            PxChip(if (busy) "..." else "更新を確認", false, small = true) {
+            Text("版 v${BuildConfig.VERSION_NAME}", color = Pal.Text, fontSize = SetType.body, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            SetChip(if (busy) "..." else "更新を確認", false) {
                 if (!busy) {
                     scope.launch {
                         busy = true
@@ -110,7 +113,7 @@ fun UpdateSection() {
                 }
             }
         }
-        if (status.isNotEmpty()) Text(status, color = Pal.Muted, fontSize = 8.sp)
+        if (status.isNotEmpty()) Text(status, color = Pal.Muted, fontSize = SetType.help, lineHeight = 20.sp)
         val rel = r
         if (rel != null) {
             Column(
@@ -118,13 +121,13 @@ fun UpdateSection() {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val p = progress
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (p != null) "ダウンロード中 ${(p * 100).toInt()}%" else "新しい版 ${rel.tag}",
-                        color = Pal.Amber, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f)
+                        color = Pal.Amber, fontSize = SetType.body, fontWeight = FontWeight.Bold
                     )
                     if (p == null) {
-                        PxChip("更新する", true, Pal.Amber, small = true) {
+                        SetChip("更新する", true, Pal.Amber, Modifier.fillMaxWidth()) {
                             scope.launch {
                                 progress = 0f
                                 message = ""
@@ -141,8 +144,13 @@ fun UpdateSection() {
                 }
                 val p2 = progress
                 if (p2 != null) PxBar(p2, Pal.Amber)
-                if (message.isNotEmpty()) Text(message, color = Pal.Muted, fontSize = 8.sp)
-                if (rel.notes.isNotBlank()) Text(rel.notes.trim().take(600), color = Pal.Text, fontSize = 8.sp)
+                if (message.isNotEmpty()) Text(message, color = Pal.Muted, fontSize = SetType.help, lineHeight = 20.sp)
+                // 変更メモが長くても下のタブが隠れないように、高さを決めて中でスクロールする
+                if (rel.notes.isNotBlank()) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState())) {
+                        Text(rel.notes.trim().take(600), color = Pal.Text, fontSize = SetType.help, lineHeight = 20.sp)
+                    }
+                }
             }
         }
     }

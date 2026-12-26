@@ -259,12 +259,12 @@ fun PxBar(frac: Float, color: Color, modifier: Modifier = Modifier, h: Dp = 6.dp
 
 /** 四角い目盛りのスライダー（0〜1） */
 @Composable
-fun PxSlider(value: Float, onChange: (Float) -> Unit, color: Color = Pal.Mint) {
+fun PxSlider(value: Float, onChange: (Float) -> Unit, color: Color = Pal.Mint, height: Dp = 30.dp) {
     var w by remember { mutableIntStateOf(1) }
     Box(
         Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(height)
             .onSizeChanged { w = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) { detectTapGestures { onChange((it.x / w).coerceIn(0f, 1f)) } }
             .pointerInput(Unit) {
