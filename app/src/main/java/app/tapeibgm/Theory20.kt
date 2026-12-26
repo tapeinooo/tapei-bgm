@@ -513,8 +513,13 @@ object Micro20 {
                 break
             }
         }
-        val elig = y.order.filter {
-            when (it) {
+        // v22：オープンハットを先に足す。鳴らない飾り（ベースの飾り・常に鳴るクラップなど）は数えない
+        val z = if (p.ver >= 22) Trk22.of(p, t) else null
+        val order = if (z == null) y.order
+        else intArrayOf(Micro19.OPEN) + y.order.filter { it != Micro19.OPEN && it != Micro19.BASSV && it != Micro19.OCT }.toIntArray()
+        val elig = order.filter {
+            if (z != null && ((it == Micro19.CLAP && z.softClap) || (it == Micro19.COUNTER && z.hookMode != 0))) false
+            else when (it) {
                 Micro19.HAT16 -> (1 until 16 step 2).any { s -> t.hatPat[s] == 0 }
                 Micro19.CLAP -> x.clapPat >= 0
                 Micro19.GHOST -> Mood18.mul[t.mood][4] > 0f

@@ -70,18 +70,19 @@ private class Kick18 {
     private var nPrev = 0f
     private val nz = Nz18(0x1F2E3D4C)
 
-    fun hit(v: Float, d: Int, ghost: Boolean, tune: Float = 0f) {
+    fun hit(v: Float, d: Int, ghost: Boolean, tune: Float = 0f, round: Boolean = false) {
         val p = Dsg18.kickP[if (d < 0) 0 else if (d >= Dsg18.kickP.size) Dsg18.kickP.size - 1 else d]
         f = p[0]
         fEnd = if (tune > 20f) tune else p[1]
         pc = Dsp.coef(if (ghost) p[2] * 0.7f else p[2])
-        ad = Dsp.coef(p[3] * (if (ghost) 0.25f else 0.55f))
+        // v22（round）：丸いキック。しっぽは 0.25〜0.35、歪みとクリックを弱く
+        ad = Dsp.coef((if (round) p[3].coerceIn(0.25f, 0.35f) else p[3]) * (if (ghost) 0.25f else 0.55f))
         vel = v
         amp = 1f
         ph = 0.05f
-        clk = p[4] * (if (ghost) 0.3f else 1f)
+        clk = p[4] * (if (ghost) 0.3f else 1f) * (if (round) 0.7f else 1f)
         clkE = 1f
-        drv = 1f + p[5] * 2.2f
+        drv = 1f + p[5] * (if (round) 0.6f else 1f) * 2.2f
         norm = 1f / sat18(drv)
         att = 0.1f
         on = true
@@ -265,6 +266,128 @@ private class Bass18 {
             i++
         }
         if (env < 0.001f) on = false
+    }
+}
+
+/**
+ * v22 のベース（モノ）：正弦＋少しずらした鋸を 24dB のローパス（打つたびに少し開く）に通し、1 オクターブ下の正弦を足す。
+ * 打ち直しても今の大きさから立ち上げるので、プチッと鳴らない。
+ */
+private class Bass22 {
+    private var on = false
+    private var p1 = 0f
+    private var p2 = 0f
+    private var p3 = 0f
+    private var f = 80f
+    private var target = 80f
+    private var amp = 0f
+    private var attack = false
+    private var gate = 0
+    private var vel = 0f
+    private var velT = 0f
+    private var fenv = 0f
+    private var lo1 = 0f
+    private var bd1 = 0f
+    private var lo2 = 0f
+    private var bd2 = 0f
+    private val det = Dsp.cents(6f)
+    private val dec = Dsp.coef(0.2f)
+    private val rel = Dsp.coef(0.025f)
+    private val fdec = Dsp.coef(0.08f)
+    private val gl = Dsp.coef(0.012f)
+
+    fun hit(freq: Float, v: Float, gateS: Float, from: Float) {
+        target = freq
+        f = if (from > 0f) from else freq
+        velT = v
+        if (!on) vel = v
+        gate = (gateS * Dsp.SR).toInt()
+        attack = true
+        fenv = 1f
+        on = true
+    }
+
+    fun render(o: FloatArray, be: FloatArray, a: Int, b: Int) {
+        if (!on) return
+        var i = a
+        while (i < b) {
+            f = target + (f - target) * gl
+            p1 += f / Dsp.SR
+            if (p1 >= 1f) p1 -= 1f
+            p2 += f * det / Dsp.SR
+            if (p2 >= 1f) p2 -= 1f
+            p3 += f * 0.5f / Dsp.SR
+            if (p3 >= 1f) p3 -= 1f
+            if (gate > 0) {
+                gate--
+                if (attack) {
+                    amp += 0.023f
+                    if (amp >= 1f) {
+                        amp = 1f
+                        attack = false
+                    }
+                } else {
+                    amp = 0.6f + (amp - 0.6f) * dec
+                }
+            } else {
+                attack = false
+                amp *= rel
+            }
+            vel += (velT - vel) * 0.02f
+            fenv *= fdec
+            val fc = (200f + 500f * fenv) * (0.85f + 0.3f * vel)
+            val g = 2f * Dsp.sinT(fc / (2f * Dsp.SR))
+            val x = Dsp.sinT(p1) + 0.35f * (p2 * 2f - 1f)
+            lo1 += g * bd1
+            bd1 += g * (x - lo1 - 1.3f * bd1)
+            lo2 += g * bd2
+            bd2 += g * (lo1 - lo2 - 1.3f * bd2)
+            val s = sat18((lo2 + 0.7f * Dsp.sinT(p3)) * 0.9f)
+            val e = amp * vel
+            o[i] += s * e * 0.42f
+            if (e > be[i]) be[i] = e
+            i++
+        }
+        if (gate <= 0 && amp < 0.001f) {
+            amp = 0f
+            on = false
+        }
+    }
+}
+
+/** v22：小さくやわらかいリム（短い正弦＋少しのノイズ） */
+private class Rim22 {
+    private var on = false
+    private var env = 0f
+    private var att = 0f
+    private var vel = 0f
+    private var ph = 0f
+    private var lp = 0f
+    private val dc = Dsp.coef(0.012f)
+    private val nz = Nz18(0x3A7F19C5)
+
+    fun hit(v: Float) {
+        vel = v
+        env = 1f
+        att = 0f
+        ph = 0f
+        on = true
+    }
+
+    fun render(o: FloatArray, a: Int, b: Int) {
+        if (!on) return
+        var i = a
+        while (i < b) {
+            ph += 430f / Dsp.SR
+            if (ph >= 1f) ph -= 1f
+            val n = nz.next()
+            lp += (n - lp) * 0.25f
+            if (att < 1f) att = minOf(1f, att + 0.05f)
+            o[i] += (Dsp.sinT(ph) * 0.7f + lp * 0.35f) * env * att * vel
+            env *= dc
+            i++
+        }
+        if (env < 0.002f) on = false
     }
 }
 
@@ -667,10 +790,39 @@ private class Atmo18 {
     private var hp = 0f
     private val nz = Nz18(0x5A3C9E17)
 
+    private var cr = 0f
+    private var hp2 = 0f
+
+    /** v22：2 変電所のようなハム（根音と 5 度） 3 レコードのようなスタティック 4 両方 */
+    private fun hum22(m: Float): Float {
+        var s = 0f
+        if (type != 3) {
+            val f = freq * 0.5f
+            p1 += f / Dsp.SR
+            if (p1 >= 1f) p1 -= 1f
+            p2 += f * 1.5006f / Dsp.SR
+            if (p2 >= 1f) p2 -= 1f
+            p3 += f * 1.004f / Dsp.SR
+            if (p3 >= 1f) p3 -= 1f
+            s += (Dsp.sinT(p1) + 0.5f * Dsp.sinT(p3) + 0.45f * Dsp.sinT(p2)) * 0.35f * m
+        }
+        if (type != 2) {
+            val n = nz.next()
+            lpA += (n - lpA) * 0.15f
+            lpB += (lpA - lpB) * 0.02f
+            if (n > 0.9996f) cr = 0.8f
+            cr *= 0.9f
+            s += (lpA - lpB) * (0.8f + cr * 2f)
+        }
+        hp2 += (s - hp2) * 0.008f
+        return s - hp2
+    }
+
     fun next(): Float {
         lfo += 0.06f / Dsp.SR
         if (lfo >= 1f) lfo -= 1f
         val m = 0.65f + 0.35f * Dsp.sinT(lfo)
+        if (type >= 2) return hum22(m)
         var s: Float
         if (type == 0) {
             p1 += freq / Dsp.SR
@@ -858,7 +1010,12 @@ private class Tame21 {
  * v18 の音の心臓部（声・サイドチェイン・ドラムバス・ディレイ・マスターの軽いコンプ／リミッター）。
  * 流れ（Stream18Renderer）と試し聴き（PreviewPlayer18）が共有する。確保は作るときだけ。
  */
-internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false, private val v21: Boolean = false) {
+internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false, private val v21: Boolean = false, private val v22: Boolean = false) {
+    private val bass22 = Bass22()
+    private val rim = Rim22()
+    private var duck22 = 0f
+    private var sc22 = 0f
+    private val duckDc = Dsp.coef(0.11f)
     private val kick = Kick18()
     private val bass = Bass18()
     private val rum = Rumble18()
@@ -975,7 +1132,8 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
     fun hit(e: E18) {
         when (e.ty) {
             E18.KICK -> {
-                kick.hit(e.v, e.n, e.a > 0.5f, if (v20) e.b else 0f)
+                kick.hit(e.v, e.n, e.a > 0.5f, if (v20) e.b else 0f, v22)
+                if (v22 && e.a <= 0.5f) duck22 = minOf(1f, e.v * 1.3f)
                 if (v19 && e.a <= 0.5f) {
                     resPh = 0f
                     resAtt = 0f
@@ -983,6 +1141,8 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
                 }
             }
             E18.CLAP -> clap.hit(e.v, e.a)
+            E18.BASS22 -> bass22.hit(e.a, e.v, e.b, e.c)
+            E18.RIM22 -> rim.hit(e.v)
             E18.RUMT -> rum.pulse(e.v)
             E18.BASS -> bass.hit(e.a, e.v, e.b, e.c)
             E18.HAT -> {
@@ -1011,6 +1171,10 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
     fun renderVoices(a: Int, b: Int) {
         kick.render(kb, ke, a, b)
         bass.render(bb, be, a, b)
+        if (v22) {
+            bass22.render(bb, be, a, b)
+            rim.render(cb, a, b)
+        }
         for (h in hats) h.render(hl, hr, a, b)
         if (v19) {
             for (p in percs) p.render(pl, pr, a, b)
@@ -1111,7 +1275,12 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
 
             val kk = kb[i]
             val rm = rum.process(kk) * rumC * (1f - 0.95f * scS)
-            val bs = bb[i] * (1f - 0.45f * scF)
+            // v22：ベースは約 5dB のサイドチェイン（速く下がり、約 110ms で戻る）
+            if (v22) {
+                duck22 *= duckDc
+                sc22 += (duck22 - sc22) * 0.01f
+            }
+            val bs = if (v22) bb[i] * (1f - 0.44f * sc22) else bb[i] * (1f - 0.45f * scF)
             var at = 0f
             if (atmoC > 0.0003f) at = atmo.next() * atmoC * (1f - 0.3f * scF)
 
@@ -1200,7 +1369,7 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
 
 private class BarRec18(var t: Int, val bar: Int, val barSamples: Double, val bpm: Int)
 
-private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f)
+private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f, 1.3f, 3f)
 
 /**
  * v18 の再生。トラックの計画（Plan18）から小節ごとの演奏データ（Gen18）を作り、Core18 で鳴らす。
@@ -1208,7 +1377,7 @@ private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f)
  */
 class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", val ver: Int = 18) : DjLive {
     private val plan = Plan18(startSeed, mask, ver)
-    private val core = Core18(ver >= 19, ver >= 20, ver >= 21)
+    private val core = Core18(ver >= 19, ver >= 20, ver >= 21, ver >= 22)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<E18>(512)
@@ -1407,6 +1576,8 @@ class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLo
         E18.OPEN -> 4
         E18.PERC -> 5
         E18.CLAP -> 5
+        E18.BASS22 -> 2
+        E18.RIM22 -> 5
         E18.HOOK -> 6
         else -> -1
     }
