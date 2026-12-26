@@ -118,7 +118,44 @@ object Prefs {
     /** この型から作った曲が「いい」と言われたとき（曲作りで使う版から呼ぶ） */
     @Synchronized
     fun likeRefStyle(id: String, delta: Int = 1) {
-        saveRefStyles(refStyles().map { if (it.id == id) it.copy(likes = it.likes + delta) else it })
+        saveRefStyles(refStyles().map { if (it.id == id) it.copy(likes = maxOf(0, it.likes + delta)) else it })
+    }
+
+    /** 内蔵の型を曲作りに使うか */
+    var refPresetsOn: Boolean
+        get() = p().getBoolean("ref_presets_on", true)
+        set(v) = p().edit().putBoolean("ref_presets_on", v).apply()
+
+    /** 内蔵の型の点（型の番号 → 点） */
+    @Synchronized
+    fun presetLikes(): Map<String, Int> {
+        val s = p().getString("ref_preset_likes", null) ?: return emptyMap()
+        val out = HashMap<String, Int>()
+        try {
+            val o = JSONObject(s)
+            val keys = o.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                out[k] = o.optInt(k, 0)
+            }
+        } catch (e: Exception) {
+            // 読めなければ空
+        }
+        return out
+    }
+
+    /** 型の点を足す（覚えた型でも内蔵の型でも。0 より下げない） */
+    @Synchronized
+    fun likeRef(id: String, delta: Int) {
+        if (refStyles().any { it.id == id }) {
+            likeRefStyle(id, delta)
+            return
+        }
+        if (!id.startsWith("p")) return
+        val o = JSONObject()
+        for ((k, v) in presetLikes()) o.put(k, v)
+        o.put(id, maxOf(0, o.optInt(id, 0) + delta))
+        p().edit().putString("ref_preset_likes", o.toString()).apply()
     }
 
     // ---- お気に入り ----

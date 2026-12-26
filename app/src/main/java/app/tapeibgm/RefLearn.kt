@@ -239,7 +239,8 @@ object RefLearn {
         for ((n, c) in clips.withIndex()) {
             parts.put(JSONObject().put("text", "Clip ${n + 1}:"))
             val meta = JSONObject().put("startOffset", "${c.start}s").put("endOffset", "${c.end}s")
-            val part = JSONObject().put("fileData", JSONObject().put("fileUri", url))
+            // mediaProcessing を付けるときは mimeType が必要（API の 400 で判明）
+            val part = JSONObject().put("fileData", JSONObject().put("fileUri", url).put("mimeType", "video/*"))
             if (variant == 0) {
                 meta.put("fps", 0.2)
                 part.put("mediaProcessing", "STATIC")

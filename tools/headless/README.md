@@ -9,6 +9,8 @@
     java -jar out/render.jar --seed 1 --minutes 12 --out out/v22_s1.wav
     # --ver V（省略時は CURRENT_VER）  --mood 0〜5 / groove / ノリ など
     # --stems（kick/bass/hats/perc/hook/atmo/fx を別の WAV に。ver 21 以降）
+    # --ref-share 0〜100（ver 24 の型を使う割合。省略時は 50） --presets ref_presets.json（省略時は app の assets）
+    # --log-out log.json で流れのログ（★ に残るもの）を書き出し、--log-in log.json でそれを使って鳴らし直す
     # --volume 0.8  --bass 0〜4（アプリの音量と「低音の強さ」。省略時はアプリの初期値）
 
 8 小節ごとに区間・BPM・ベース型などを表示し、全小節の情報を `.bars.json` に書く。

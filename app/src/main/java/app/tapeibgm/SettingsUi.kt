@@ -609,6 +609,8 @@ private fun RefSection() {
     var url by remember { mutableStateOf("") }
     var share by remember { mutableIntStateOf(Prefs.refShare) }
     var confirmId by remember { mutableStateOf("") }
+    var presetsOn by remember { mutableStateOf(Prefs.refPresetsOn) }
+    val presetCount = remember { RefPresets.count() }
     val status by RefLearn.status.collectAsState()
     val busy by RefLearn.busy.collectAsState()
     val done by RefLearn.done.collectAsState()
@@ -644,7 +646,14 @@ private fun RefSection() {
                 Prefs.refShare = v
             }
         })
-        Hint("覚えた型を曲作りに使うのは、これからの版です。")
+        Hint("覚えた型と内蔵の型を、この割合で曲作りに使います。次のトラックから効きます。")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("内蔵の型：${presetCount} 個", color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            PxSwitch(presetsOn) {
+                presetsOn = it
+                Prefs.refPresetsOn = it
+            }
+        }
 
         if (styles.isEmpty()) Hint("まだありません")
         for (r in styles) {

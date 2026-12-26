@@ -72,6 +72,8 @@ data class NowPlaying(
     /** v11：選んだリクエスト（0=おまかせ）と、いま実際に使っているリクエスト（1〜5） */
     val reqMode: Int = 0,
     val reqEff: Int = 0,
+    /** v24：いまのトラックのもとになった型の番号（型でなければ空） */
+    val refId: String = "",
     /** v13：キャラクターの反応用（0=なし 1=AI の素材が鳴り始めた 2=好みの更新が届いた 3=A/B の切り替え）と、そのときの小節 */
     val aiEvent: Int = 0,
     val aiEventBar: Int = -1
@@ -277,17 +279,29 @@ object Engine {
     /** いまの全体への 👍(+1)・👎(-1) */
     fun rateAll(sign: Int) {
         val c = live
+        val before = Learn.allState()
+        val ref = _state.value.refId
         val (removed, added) = Learn.toggleAll(sign, Learn.snapOf(_state.value))
+        // v24：型から作ったトラックへの評価は、その型の点にも足す（取り消し・切り替えぶんも）
+        val delta = (if (added != 0) sign else 0) - before
+        if (ref.isNotEmpty() && delta != 0) {
+            Prefs.likeRef(ref, delta)
+            if (added != 0) refRated[added] = Pair(ref, delta)
+        }
         if (c == null) return
         if (removed != 0) c.removeRating(removed)
         pushBias(c, added, null)
         if (added != 0) AiDj.request(_state.value, c, true)
     }
 
+    /** v24：型の点を足した評価（番号 → 型と足した点）。「元に戻す」で戻す */
+    private val refRated = HashMap<Int, Pair<String, Int>>()
+
     /** 「元に戻す」・最近の評価の ✕：評価を取り消し、お気に入りのログからも外す */
     fun undoRating(rid: Int) {
         val c = live
         if (!Learn.undo(rid)) return
+        refRated.remove(rid)?.let { Prefs.likeRef(it.first, -it.second) }
         if (c != null) {
             c.removeRating(rid)
             pushBias(c, 0, null)

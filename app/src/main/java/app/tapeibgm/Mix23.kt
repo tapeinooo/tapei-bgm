@@ -60,11 +60,11 @@ object Arr23 {
     /** GROOVE の前の区間など、出し入れをしないときの編成 */
     val PLAIN = Cell23(1f, 1f, 1f, 1f, 1f, 0.35f, false, false)
 
-    fun cell(t: Track18, rb: Int, key: Int): Cell23 {
+    fun cell(t: Track18, rb: Int, key: Int, span: Int = 4): Cell23 {
         if (rb < t.tG1 || rb >= t.tOut || (rb >= t.tBrk && rb < t.tDrop)) return PLAIN
         val drop = t.tDrop > t.tBrk && rb >= t.tDrop
         val from = if (drop) t.tDrop else t.tG1
-        val k = (rb - from) / 4
+        val k = (rb - from) / span
         // DROP の頭は全部入り。それ以外は曲ごとにずらした順で回す
         if (drop) return CELLS[(k + 2) % CELLS.size]
         val shift = (h10(0, key, 2300) * 4f).toInt() * 2 % CELLS.size

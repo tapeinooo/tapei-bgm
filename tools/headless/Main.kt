@@ -12,12 +12,13 @@ private const val SR = 44100
 private const val B = 1024 // Engine.kt と同じブロック長
 
 private class Args(
-    val seed: Long, val minutes: Double, val ver: Int, val out: File, val mood: Int, val stems: Boolean, val volume: Float, val bass: Int
+    val seed: Long, val minutes: Double, val ver: Int, val out: File, val mood: Int, val stems: Boolean, val volume: Float, val bass: Int,
+    val refShare: Int?, val presets: File, val logIn: File?, val logOut: File?
 )
 
 private fun usage(msg: String): Nothing {
     System.err.println(msg)
-    System.err.println("usage: java -jar render.jar --seed N --minutes M [--ver V] --out file.wav [--mood 0-5|auto|focus|groove|chill|deep|sleep|ノリ] [--stems] [--volume 0.8] [--bass 0-4]")
+    System.err.println("usage: java -jar render.jar --seed N --minutes M [--ver V] --out file.wav [--mood 0-5|auto|focus|groove|chill|deep|sleep|ノリ] [--stems] [--volume 0.8] [--bass 0-4] [--ref-share 0-100] [--presets ref_presets.json] [--log-out log.json] [--log-in log.json]")
     exitProcess(2)
 }
 
@@ -36,8 +37,16 @@ private fun parse(a: Array<String>): Args {
     } ?: 0
     return Args(
         m["seed"]?.toLong() ?: 1L, m["minutes"]?.toDouble() ?: 4.0, m["ver"]?.toInt() ?: SongPlan.CURRENT_VER,
-        File(m["out"] ?: usage("--out が必要")), mood, stems, m["volume"]?.toFloat() ?: 0.8f, m["bass"]?.toInt() ?: LowMaster.DEFAULT
+        File(m["out"] ?: usage("--out が必要")), mood, stems, m["volume"]?.toFloat() ?: 0.8f, m["bass"]?.toInt() ?: LowMaster.DEFAULT,
+        m["ref-share"]?.toInt(), File(m["presets"] ?: defaultPresets()),
+        m["log-in"]?.let { File(it) }, m["log-out"]?.let { File(it) }
     )
+}
+
+/** render.jar の場所から見た、アプリの内蔵の型 */
+private fun defaultPresets(): String {
+    val jar = File(object {}.javaClass.protectionDomain.codeSource.location.toURI())
+    return File(jar.parentFile, "../../../app/src/main/assets/ref_presets.json").path
 }
 
 /** Engine.softClip と同じ */
@@ -60,7 +69,7 @@ private fun wavHeader(frames: Long): ByteArray {
 
 private fun render(a: Args, out: File, barsOut: File?) {
     val mask = Prefs.streamMask()
-    val r = Stream18Renderer(a.seed, 0, mask, Prefs.favLog(a.seed, a.ver, 0), a.ver)
+    val r = Stream18Renderer(a.seed, 0, mask, a.logIn?.readText() ?: Prefs.favLog(a.seed, a.ver, 0), a.ver)
     val plan = field(r, "plan") as Plan18
     val recs = field(r, "recs") as List<*>
     val low = LowMaster().also { it.level = a.bass }
@@ -107,12 +116,14 @@ private fun render(a: Args, out: File, barsOut: File?) {
             val rb = bar - tk.start
             val blk = arrayOf("INTRO", "HOOK", "GROOVE 1", "BREAK", "DROP", "GROOVE 2", "OUTRO", "MIX")
             val block = nowPlaying18(a.seed, mask, plan, bar, 0f, true, FloatArray(24), Math.round(bpm)).progAlt
-            val groove = if (a.ver >= 22) Trk22.of(plan, tk).name else "-"
+            val z = if (a.ver >= 22) Trk22.of(plan, tk) else null
+            val ref = z?.ref?.pick?.id ?: ""
+            val groove = z?.let { (if (it.ref != null) "REF " else "") + it.name } ?: "-"
             val hook = tk.hookEn()
             val mode = if (a.ver >= 20) Trk20.of(plan, tk).modeName else "minor"
             val key = Theory.noteName(tk.tonic, Theory.useFlats(tk.tonic, true))
             if (bars.isNotEmpty()) bars.append(",\n")
-            bars.append("""{"bar":$bar,"sample":$t,"bpm":${"%.2f".format(bpm)},"track":${tk.idx},"rb":$rb,"len":${tk.len},"block":"$block","bass":"$groove","hook":"$hook","key":"$key","mode":"$mode","req":${plan.effMode}}""")
+            bars.append("""{"bar":$bar,"sample":$t,"bpm":${"%.2f".format(bpm)},"track":${tk.idx},"rb":$rb,"len":${tk.len},"block":"$block","bass":"$groove","hook":"$hook","key":"$key","mode":"$mode","ref":"$ref","req":${plan.effMode}}""")
             if (bar % 8 == 0) {
                 val sec = t.toDouble() / SR
                 println("bar %4d  %2d:%05.2f  track %d (%3d/%3d)  %-9s %6.2f BPM  bass=%-10s hook=%-14s %s %s  mood=%s".format(
@@ -122,6 +133,7 @@ private fun render(a: Args, out: File, barsOut: File?) {
         done += n
     }
     raf.close()
+    if (barsOut != null) a.logOut?.writeText(r.logJson())
     barsOut?.writeText("[\n$bars\n]\n")
 }
 
@@ -130,6 +142,8 @@ fun main(argv: Array<String>) {
     a.out.absoluteFile.parentFile.mkdirs()
     Prefs.init(android.content.Context())
     Prefs.request = a.mood
+    a.refShare?.let { Prefs.refShare = it }
+    RefPresets.loader = { if (a.presets.isFile) a.presets.readText() else null }
     val base = a.out.absolutePath.removeSuffix(".wav")
 
     Stem.solo(null)

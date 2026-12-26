@@ -37,7 +37,11 @@ class Trk20(
     /** キックの胴の高さ（Hz） */
     val kickHz: Float,
     /** 合いの手の高さ（根音からの半音） */
-    val counterInt: Int
+    val counterInt: Int,
+    /** v24：型のフックを使っている */
+    val refHook: Boolean = false,
+    /** v24：型の pad（和音をいつも長く伸ばす） */
+    val longStab: Boolean = false
 ) {
     /** 特徴の音（根音からの半音） */
     val color: Int get() = COLOR[mode]
@@ -85,26 +89,36 @@ class Trk20(
                 pa = 0.45f
                 pp = 0.35f
             }
-            val mode = if (mu < pa) 0 else if (mu < pa + pp) 1 else 2
+            val rf = t.x24
+            val mode = rf?.mode ?: if (mu < pa) 0 else if (mu < pa + pp) 1 else 2
             val scale = SCALES[mode]
             val color = COLOR[mode]
 
-            val src = t.hook
+            // v24：型にフックがあれば、声・リズム・高さは型から
+            val refPat = rf?.hookPattern(scale)
+            if (refPat != null && rf != null) {
+                t.hookAi = null
+                t.hookNum = -1
+                t.hookTy = rf.hookVoice
+            }
+            val src = if (refPat != null && rf != null) HookPat(refPat.first, refPat.second, rf.hookVoice, t.hook.delay) else t.hook
             val ty = src.voice.coerceIn(0, 3)
             val ai = t.hookAi != null
 
             // リズム：AI のフックはそのまま。組み込みはユークリッドのリズムから「中くらいのシンコペーション」を選ぶ
-            val mask = if (ai) maskOf(src.vel) else rhythm(ty, t.mood, key)
+            val mask = if (ai || refPat != null) maskOf(src.vel) else rhythm(ty, t.mood, key)
             val vel = IntArray(16)
             for (s in 0 until 16) {
                 if ((mask shr s) and 1 == 0) continue
-                vel[s] = if (ai) src.vel[s] else accent(s, key)
+                vel[s] = if (ai || refPat != null) src.vel[s] else accent(s, key)
             }
 
             // 高さ
             val off = IntArray(16)
             if (ty != 0) {
-                if (ai) {
+                if (refPat != null) {
+                    for (s in 0 until 16) off[s] = src.off[s]
+                } else if (ai) {
                     for (s in 0 until 16) if (vel[s] > 0) off[s] = snap(src.off[s], scale)
                 } else if (ty == 3) {
                     arp(vel, off, melodic, key)
@@ -122,11 +136,16 @@ class Trk20(
             val v2 = (v1 + 1 + (h10(2, key, 2020) * 3f).toInt().coerceIn(0, 2)) % 4
             val r1 = respond(motif, v1, color, key, 1)
             val r2 = respond(motif, v2, color, key, 2)
-            val motifB = if (h10(3, key, 2021) < 0.35f) respond(motif, (v2 + 1) % 4, color, key, 3).first else null
+            var motifB = if (h10(3, key, 2021) < 0.35f) respond(motif, (v2 + 1) % 4, color, key, 3).first else null
+            // v24：pad は 2 小節に 1 回だけ
+            val pad = refPat != null && rf?.pad == true
+            val rest = HookPat(IntArray(16), IntArray(16), ty, delay)
+            if (pad) motifB = rest
 
             // 和音（DUB STAB）：音階の 3 度・4 度積み。開いた並び
             val tn = ((t.tonic % 12) + 12) % 12
             var style = (h10(4, key, 2030) * 3f).toInt().coerceIn(0, 2)
+            if (rf != null && rf.chordStyle >= 0) style = rf.chordStyle
             // ルートなし m9 は、9 度が長 2 度のときだけ
             if (style == 1 && scale[1] != 2) style = if (h10(5, key, 2030) < 0.5f) 0 else 2
             val degs = when (style) {
@@ -187,9 +206,9 @@ class Trk20(
             if (t.percPm != 1f) t.percPm = if (t.percPm > 0f) 2f.pow(log2(t.percPm).roundToInt()) else 1f
 
             val x = Trk20(
-                key, mode, motif, motifB, r1.first, r2.first,
+                key, mode, motif, motifB, if (pad) rest else r1.first, if (pad) rest else r2.first,
                 h10(9, key, 2022) < 0.5f, h10(10, key, 2022) < 0.5f, r1.second, r2.second,
-                tonicChord, near, order, kickTune(t), counterInt
+                tonicChord, near, order, kickTune(t), counterInt, refPat != null, pad
             )
             t.hook = motif
             t.x20 = x
@@ -518,7 +537,7 @@ object Micro20 {
         val order = if (z == null) y.order
         else intArrayOf(Micro19.OPEN) + y.order.filter { it != Micro19.OPEN && it != Micro19.BASSV && it != Micro19.OCT }.toIntArray()
         val elig = order.filter {
-            if (z != null && ((it == Micro19.CLAP && z.softClap) || (it == Micro19.COUNTER && z.hookMode != 0))) false
+            if (z != null && ((it == Micro19.CLAP && (z.softClap || z.ref != null)) || (it == Micro19.COUNTER && z.hookMode != 0))) false
             else when (it) {
                 Micro19.HAT16 -> (1 until 16 step 2).any { s -> t.hatPat[s] == 0 }
                 Micro19.CLAP -> x.clapPat >= 0
@@ -531,9 +550,11 @@ object Micro20 {
         val sleep = t.mood == 5 || p.mode() == 5
         val max = if (sleep) 2 else if (t.mood == 2) 5 else 4
         val mul = if (sleep) 0.6f else if (t.mood == 2) 1.1f else 1f
-        fun target(g: Int): Int = (energy(t, g * 8 + 4) * mul * max).roundToInt().coerceIn(0, minOf(max, elig.size))
-        val first = t.tIntro / 8
-        val cur = rb / 8
+        // v24：型の changeBars で、飾りを動かす間隔を変える
+        val span = z?.ref?.changeBars ?: 8
+        fun target(g: Int): Int = (energy(t, g * span + span / 2) * mul * max).roundToInt().coerceIn(0, minOf(max, elig.size))
+        val first = t.tIntro / span
+        val cur = rb / span
         var c = target(first)
         var prev = c
         for (g in first + 1..cur) {
@@ -542,7 +563,7 @@ object Micro20 {
             if (tg > c) c++ else if (tg < c) c--
         }
         // 出し入れは 8 小節の区切りの最初の 1 小節だけ（後半の 4 小節は変化なし）
-        if (rb % 8 >= 4) prev = c
+        if (rb % span >= 4) prev = c
         for (i in 0 until minOf(c, elig.size)) m.on[elig[i]] = true
         for (i in 0 until minOf(prev, elig.size)) m.prevOn[elig[i]] = true
         // フィルはフレーズの終わりだけ
@@ -590,7 +611,7 @@ object Micro20 {
                     if (top <= 76) notes = intArrayOf(notes[0], notes[1], notes[2], top)
                 }
                 midi = notes[0]
-                ch = Trk20.pack(notes, inBrk)
+                ch = Trk20.pack(notes, inBrk || y.longStab)
             } else {
                 var off = pat.off[s]
                 if (land && off % 12 != 0) off = 0

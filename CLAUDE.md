@@ -169,13 +169,20 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **画面**：LaneUi（slot 18=CELL・19=CELL 2、id 9000/9001、key は音色か AI の番号）。`nowPlaying10` の `morph` が `PHASE 5/16 · Am7`（`Plan10.status14`。英語なので `PixText.tag` はそのまま通す）、`barsLeft` は次の歩までの小節数。keyName は `homeTonic`。
 - 守ること：メロディのような目立つ線にしない・音は静かめ（セルはドラムの少し下）・確保は最初だけ・乱数は区間を作るときだけ・v13 以前を変えない。
 
-## v23（いまの標準）：v22 のミックスと編曲の立て直し
+## v24（いまの標準）：参考曲の型から曲を作る
+
+- `SongPlan.CURRENT_VER = 24`。**Ref24.kt**（型をエンジンの形にする `Ref24`・型を選ぶ `Ref24Pick`・内蔵の型 `RefPresets`）と `ver >= 24` の分岐。型を使わないトラックは v23 と同じ音、**ver≤23 の音は変えない**。新しい判断は `h10`（salt 2400 番台、鍵は `Trk22.keyOf`）だけ。**人の声は使わない**（声のような合成は入れない。内蔵の型からは声の言葉がある型を外し、覚えた型の声のタグは無視する）。
+- トラックごとに `refShare`％で型を使う（覚えた型＋内蔵の型。重みは 1＋点（最大 5））。選んだ型は流れのログの `Dir10` kind `t` に残す（中身は初めて出るときだけ）ので、★ は型を消しても内蔵の型が変わっても同じ音（★ のあとに初めて作るトラックは、そのときの型から選ぶ）。
+- 全体の 👍👎 は、鳴っているトラックの型の点に足す（`Prefs.likeRef`。0 より下げない。内蔵の型の点は型の番号ごと）。
+
+## v23：v22 のミックスと編曲の立て直し
 
 - `SongPlan.CURRENT_VER = 23`。追加は **Mix23.kt**（音量・広がりの定数と 4 小節の編成 `Arr23`）と `ver >= 23` の分岐・`Core18(…, v23)` の `mix23` だけ。**ver≤22 の音は変えない**。新しい判断は `h10`（salt 2300 番台）だけ。音量を変えるときは `tools/headless/`（`build.sh` → `run.sh 23` で測る）を使う。
 
 ## 参考曲ライブラリ（第 1 段階：覚える・保存・画面）
 
-- ユーザーが YouTube の URL を貼るだけ（文字のお願いは受けつけない決まりは変えない）。**曲作りで型を使うのはこれからの版**（そのときは新しい ver の分岐にし、お気に入りの再現のために型の中身をログに持たせる。型は端末ごとに違い、消せるため）。
+- ユーザーが YouTube の URL を貼るだけ（文字のお願いは受けつけない決まりは変えない）。曲作りで型を使うのは v24 から（上の v24。型は端末ごとに違い、消せるので、中身をログに持たせる）。
+- **内蔵の型**：`app/src/main/assets/ref_presets.json`。`tools/refbatch/export_presets.py` が `data/styles.jsonl` から作る（URL・動画の番号・曲名・チャンネル名は入れない）。番号 `p…` は型の中身から決まる。設定でオン／オフ（`refPresetsOn`、初期オン）。
 - **RefStyle.kt**：`RefStyle(id, name, url, startSec, createdAt, enabled, likes, data)` と `RefSchema.sanitize`（bpm 118〜132・swing 0〜0.2・mode・bass（16 か 32 ステップ、deg は {0,3,5,7,10,12,-5,-2}）・kick・hats・clap・perc・hook・atmo・energy・tags・name。足りない値は補う。ベースの音が 2 未満なら捨てる）。
 - **RefLearn.kt**：動画ページから長さと説明の曲目を読み、最大 4 区間（各 60 秒）を 1 回の generateContent で聴く（`fileData`＋`videoMetadata`）。400 は ①`mediaResolution`・`mediaProcessing`・`fps` なし ②1 区間だけ、の順に簡単にする。モデル選びは AiDj（pro→flash→flash-lite、gemma は使わない）。400 ではモデルを休ませない・一覧から外さない。
 - **Prefs**：`ref_styles`（60 個まで。超えたらオフの古いものから）・`refShare`（0〜100%、初期 50）・`likeRefStyle`（曲作りから呼ぶ）。

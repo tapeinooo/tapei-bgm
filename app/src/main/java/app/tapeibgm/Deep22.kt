@@ -32,9 +32,14 @@ class Trk22(
     /** 0 フックあり 1 ダブ・コードだけ 2 なし */
     val hookMode: Int,
     /** ダブ・コードを鳴らす位置（2 小節ぶんの 32 ステップのうち） */
-    val stab: IntArray
+    val stab: IntArray,
+    /** v24：型から作ったトラックならその型（それ以外は null） */
+    val ref: Ref24? = null
 ) {
-    val name: String get() = NAMES[groove]
+    val name: String get() = ref?.name ?: NAMES[groove]
+
+    /** ランブルに掛ける量 */
+    val rumbleK: Float get() = ref?.rumbleK ?: if (rumble) 0.6f else 0f
 
     /** ベース 1 小節。4 小節で 1 まわり（2 小節目はオクターブを 1 つ根音に、4 小節目は次の根音へ歩くフィル） */
     fun bass(rb: Int, t0: Int, step: Double, level: Float, out: ArrayList<E18>, bright: Float = 0f) {
@@ -49,7 +54,9 @@ class Trk22(
             }
         }
         if (cyc == 3) fill(rb, vel, of)
-        val long = groove == GRAVITY
+        val rf = ref
+        val long = rf?.longGate ?: (groove == GRAVITY)
+        var prevOf = 0
         var prevF = 0f
         var glided = false
         for (s in 0 until 16) {
@@ -57,23 +64,27 @@ class Trk22(
             var nx = s + 1
             while (nx < 16 && vel[nx] == 0) nx++
             val gap = nx - s
-            val len = if (long) minOf(gap, 7) * 0.9f
+            val len = if (rf != null) (if (long) minOf(gap, 4) * rf.gate else rf.gate)
+            else if (long) minOf(gap, 7) * 0.9f
             else if (s % 4 == 0) (if (lowDown(groove)) 0.45f else 0.6f)
             else 0.95f
             val f = Dsp.mtof(root + of[s])
             var from = 0f
-            if (glide && !glided && of[s] == 12 && prevF > 0f) {
+            // v24 の型は、高さが変わる最初の音ですべらせる
+            if (glide && !glided && (if (rf != null) of[s] != prevOf else of[s] == 12) && prevF > 0f) {
                 from = prevF
                 glided = true
             }
             prevF = f
+            prevOf = of[s]
             val gate = (len * step / Dsp.SRD).toFloat()
             out.add(E18(t0 + (s * step).toInt(), E18.BASS22, vel[s] / 127f * level, f, gate, from, bright, 0))
         }
     }
 
     private fun fill(rb: Int, vel: IntArray, of: IntArray) {
-        val n = if (groove == MINIMAL || groove == GRAVITY) 2 else 4
+        val sparse = if (ref != null) (0 until 16).count { vel[it] > 0 } <= 4 else groove == MINIMAL || groove == GRAVITY
+        val n = if (sparse) 2 else 4
         // 下から歩くのは、胴が 36 より下がらないキーだけ
         val up = root >= 43 && h10(rb, key, 2212) < 0.5f
         val walk = if (up) intArrayOf(scale[3] - 12, scale[4] - 12, scale[5] - 12, scale[6] - 12)
@@ -224,6 +235,9 @@ class Trk22(
                 t.perc2 = pl[b]
             }
 
+            val rf = t.x24
+            if (rf != null) return ofRef(rf, t, y, key, scale).also { t.x22 = it }
+
             val x = Trk22(
                 key, groove, pat, off, 36 + (((t.tonic % 12) + 12) % 12), scale, fourth,
                 h10(0, key, 2204) < 0.3f, rumble, atmoType,
@@ -236,6 +250,20 @@ class Trk22(
             )
             t.x22 = x
             return x
+        }
+
+        /** v24：型のベース・ハット・打楽器・雰囲気でトラックを整える */
+        private fun ofRef(rf: Ref24, t: Track18, y: Trk20, key: Int, scale: IntArray): Trk22 {
+            val root = 36 + (((t.tonic % 12) + 12) % 12)
+            val (pat, off) = rf.bassPattern(root, scale)
+            rf.drums(t)
+            t.atmo = if (rf.atmoType < 0) -1 else if (rf.atmoType == 3) 1 else 0
+            val hasHook = y.refHook
+            return Trk22(
+                key, 1, pat, off, root, scale, -1, rf.glide, rf.rumbleK > 0f, rf.atmoType, rf.swing,
+                rf.clapSteps.isNotEmpty(), if (h10(0, key, 2223) < 0.5f) 5 else 15, h10(0, key, 2224) < 0.5f,
+                if (hasHook) 0 else 2, STABS[pickI(h10(0, key, 2231), STABS.size)], rf
+            )
         }
 
         /** オクターブと 3 つめの音を必ず入れ、根音を半分以上にする */

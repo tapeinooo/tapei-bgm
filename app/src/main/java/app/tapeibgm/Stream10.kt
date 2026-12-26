@@ -299,6 +299,10 @@ class Dir10(var ph: Int, val kind: String) {
     /** v15：レシピの強制（-1=おまかせ）と、設定の写し（kind "m"：nz=主旋律 0/1・req=場面の長さ 0〜2・rc=レシピの使う印のビット） */
     var rp = -1
     var rc = -1
+    /** v24（kind "t"）：nz=トラック番号。型を使うなら番号と名前。中身は、その型がログに初めて出るときだけ */
+    var refId = ""
+    var refName = ""
+    var refData: JSONObject? = null
 
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -328,6 +332,14 @@ class Dir10(var ph: Int, val kind: String) {
         if (kind == "i") {
             val it0 = item
             if (it0 != null) o.put("it", it0.toJson())
+        }
+        if (kind == "t") {
+            o.put("nz", nz)
+            if (refId.isNotEmpty()) {
+                o.put("ri", refId)
+                o.put("rn", refName)
+                refData?.let { o.put("rd", it) }
+            }
         }
         if (kind == "s") o.put("fr", fr.toDouble())
         if (kind == "d") {
@@ -376,6 +388,9 @@ class Dir10(var ph: Int, val kind: String) {
         fun fromJson(o: JSONObject): Dir10 {
             val d = Dir10(o.optInt("p", 0), o.optString("k", "n"))
             d.rid = o.optInt("r", 0)
+            d.refId = o.optString("ri", "")
+            d.refName = o.optString("rn", "")
+            d.refData = o.optJSONObject("rd")
             val m = o.optJSONObject("m")
             if (m != null) {
                 val h = HashMap<String, Float>()
