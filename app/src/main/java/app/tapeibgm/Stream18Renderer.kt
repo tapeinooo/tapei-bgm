@@ -324,7 +324,11 @@ private class HatV(seed: Int) {
 }
 
 /** パーカッション：0 ライド 1 シェイカー 2 トム（キーに合わせる） 3 メタル（FM のピン） */
-private class PercV(seed: Int) {
+private class PercV(seed: Int, private val v21: Boolean = false, private val soft: Boolean = false) {
+    // v21：耳に刺さらないためのローパス（ライドのノイズ・メタル・合いの手）
+    private val kRide = onePole(5000f)
+    private val kMetal = onePole(3000f)
+    private val kSoft = onePole(2500f)
     var on = false
     private var ty = 0
     private var env = 0f
@@ -364,6 +368,11 @@ private class PercV(seed: Int) {
             0 -> {
                 f = 1900f * tn
                 dc = Dsp.coef(0.26f * dm)
+                if (v21) {
+                    f *= 0.85f
+                    dc = Dsp.coef(0.18f * dm)
+                    vel = v * 0.75f
+                }
             }
             1 -> {
                 att = 0.05f
@@ -380,6 +389,10 @@ private class PercV(seed: Int) {
                 ie = 1f
                 idc = Dsp.coef(0.07f)
                 dc = Dsp.coef(0.2f * dm)
+                if (v21 && soft) {
+                    dc = Dsp.coef(0.12f)
+                    att = 0f
+                }
             }
         }
         on = true
@@ -402,7 +415,12 @@ private class PercV(seed: Int) {
                     if (ph4 >= 1f) ph4 -= 1f
                     val n = nz.next()
                     lp += (n - lp) * 0.5f
-                    s = (Dsp.sinT(ph) + 0.7f * Dsp.sinT(ph2) + 0.5f * Dsp.sinT(ph3) + 0.4f * Dsp.sinT(ph4)) * 0.2f + (n - lp) * 0.12f
+                    if (v21) {
+                        lp2 += ((n - lp) - lp2) * kRide
+                        s = (Dsp.sinT(ph) + 0.5f * Dsp.sinT(ph2) + 0.3f * Dsp.sinT(ph3) + 0.15f * Dsp.sinT(ph4)) * 0.2f + lp2 * 0.12f
+                    } else {
+                        s = (Dsp.sinT(ph) + 0.7f * Dsp.sinT(ph2) + 0.5f * Dsp.sinT(ph3) + 0.4f * Dsp.sinT(ph4)) * 0.2f + (n - lp) * 0.12f
+                    }
                 }
                 1 -> {
                     val n = nz.next()
@@ -426,17 +444,43 @@ private class PercV(seed: Int) {
                     ce *= 0.985f
                 }
                 else -> {
-                    ph += f / Dsp.SR
-                    if (ph >= 1f) ph -= 1f
-                    ph2 += f * 1.4142f / Dsp.SR
-                    if (ph2 >= 1f) ph2 -= 1f
-                    val ix = 3.2f * ie * 0.159f
-                    ie *= idc
-                    s = Dsp.sinT(ph + ix * Dsp.sinT(ph2)) * 0.5f
-                    val n = nz.next()
-                    s += (n - lp) * ce * 0.1f
-                    lp = n
-                    ce *= 0.98f
+                    if (v21) {
+                        // v21：合いの手は整数比の丸い音、打楽器のメタルは FM を浅くしてローパス
+                        ph += f / Dsp.SR
+                        if (ph >= 1f) ph -= 1f
+                        ph2 += f * (if (soft) 2f else 1.4142f) / Dsp.SR
+                        if (ph2 >= 1f) ph2 -= 1f
+                        val ix = (if (soft) 0.8f else 1.8f) * ie * 0.159f
+                        ie *= idc
+                        var w = Dsp.sinT(ph + ix * Dsp.sinT(ph2)) * 0.5f
+                        if (!soft) {
+                            val n = nz.next()
+                            w += (n - lp) * ce * 0.1f
+                            lp = n
+                            ce *= 0.98f
+                        }
+                        lp2 += (w - lp2) * (if (soft) kSoft else kMetal)
+                        s = lp2
+                        if (soft) {
+                            if (att < 1f) {
+                                att += 0.01f
+                                if (att > 1f) att = 1f
+                            }
+                            s *= att
+                        }
+                    } else {
+                        ph += f / Dsp.SR
+                        if (ph >= 1f) ph -= 1f
+                        ph2 += f * 1.4142f / Dsp.SR
+                        if (ph2 >= 1f) ph2 -= 1f
+                        val ix = 3.2f * ie * 0.159f
+                        ie *= idc
+                        s = Dsp.sinT(ph + ix * Dsp.sinT(ph2)) * 0.5f
+                        val n = nz.next()
+                        s += (n - lp) * ce * 0.1f
+                        lp = n
+                        ce *= 0.98f
+                    }
                 }
             }
             val y = s * env * vel
@@ -450,7 +494,8 @@ private class PercV(seed: Int) {
 }
 
 /** フックの声：0 ダブ・スタブ（鋸 4 本＋フィルター） 1 催眠シーケンス（FM） 2 メタル・ピン（非整数倍音の FM） 3 ダーク・アルペジオ（鋸のプラック） */
-private class HookV {
+private class HookV(private val v21: Boolean = false) {
+    private val kPing = onePole(3000f)
     var on = false
     private var ty = 0
     private var env = 0f
@@ -514,7 +559,7 @@ private class HookV {
             2 -> {
                 inc[0] = f / Dsp.SR
                 minc = f * 2.76f / Dsp.SR
-                dc = Dsp.coef(0.4f)
+                dc = Dsp.coef(if (v21) 0.3f else 0.4f)
                 idc = Dsp.coef(0.045f)
             }
             else -> {
@@ -570,11 +615,17 @@ private class HookV {
                     if (ph[0] >= 1f) ph[0] -= 1f
                     mph += minc
                     if (mph >= 1f) mph -= 1f
-                    val ix = 4.5f * (0.5f + cut) * ie * 0.159f * fm
+                    // v21：FM の深さは半分、明るさは cut 0.6 で頭打ち、そのあとローパス
+                    val ix = if (v21) 2.25f * (0.5f + (if (cut > 0.6f) 0.6f else cut)) * ie * 0.159f * fm
+                    else 4.5f * (0.5f + cut) * ie * 0.159f * fm
                     ie *= idc
                     var s = Dsp.sinT(ph[0] + ix * Dsp.sinT(mph))
                     hpv += (s - hpv) * 0.02f
                     s -= hpv
+                    if (v21) {
+                        lp += (s - lp) * kPing
+                        s = lp
+                    }
                     y = s * 0.7f
                 }
                 else -> {
@@ -778,10 +829,36 @@ private class Rev19 {
 }
 
 /**
+ * v21：キンキンをおさえる（片チャンネル・1 系統ぶんの状態）。
+ * band = ローパス(6kHz) − ローパス(2.5kHz)。大きいときだけ band を引いて下げ、8kHz より上は常に約 2dB 下げる。
+ */
+private class Tame21 {
+    private val kLo = onePole(2500f)
+    private val kHi = onePole(6000f)
+    private val kShelf = onePole(8000f)
+    private var lo = 0f
+    private var hi = 0f
+    private var sh = 0f
+
+    fun band(x: Float): Float {
+        lo += (x - lo) * kLo
+        hi += (x - hi) * kHi
+        return hi - lo
+    }
+
+    /** cut は band を引く量（0 なら引かない） */
+    fun out(x: Float, band: Float, cut: Float): Float {
+        val y = x - band * cut
+        sh += (y - sh) * kShelf
+        return y - 0.206f * (y - sh)
+    }
+}
+
+/**
  * v18 の音の心臓部（声・サイドチェイン・ドラムバス・ディレイ・マスターの軽いコンプ／リミッター）。
  * 流れ（Stream18Renderer）と試し聴き（PreviewPlayer18）が共有する。確保は作るときだけ。
  */
-internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false) {
+internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false, private val v21: Boolean = false) {
     private val kick = Kick18()
     private val bass = Bass18()
     private val rum = Rumble18()
@@ -789,11 +866,19 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
     private val dly = Dly18()
     private val rev = Reverb(0.0f, 0.6f)
     private val hats = Array(6) { HatV(0x2545F491 + it * 7919) }
-    private val percs = Array(6) { PercV(0x1B873593 + it * 6151) }
-    private val hooks = Array(6) { HookV() }
+    private val percs = Array(6) { PercV(0x1B873593 + it * 6151, v21) }
+    private val hooks = Array(6) { HookV(v21) }
     // v19 だけの声とバス
     private val clap = Clap19()
-    private val counter = PercV(0x3C6EF372)
+    private val counter = PercV(0x3C6EF372, v21, true)
+    // v21：高域の耳あたりをおさえる（D=ドラム側・R=クラップ／フック側）
+    private val tameDL = Tame21()
+    private val tameDR = Tame21()
+    private val tameRL = Tame21()
+    private val tameRR = Tame21()
+    private var tameEnv = 0f
+    private val tameAtk = 1f - Dsp.coef(0.002f)
+    private val tameRel = 1f - Dsp.coef(0.08f)
     private val room19: Rev19? = if (v19) Rev19() else null
     private val pl = FloatArray(Dsp.MAXB)
     private val pr = FloatArray(Dsp.MAXB)
@@ -1036,8 +1121,33 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
             hsR += (hr[i] - hsR) * 0.55f
             val tl = hl[i] - 0.4f * (hl[i] - hsL)
             val tr = hr[i] - 0.4f * (hr[i] - hsR)
-            val h0 = (tl + pl[i] + ql[i]) * 0.5f
-            val h1 = (tr + pr[i] + qr[i]) * 0.5f
+            var h0 = (tl + pl[i] + ql[i]) * 0.5f
+            var h1 = (tr + pr[i] + qr[i]) * 0.5f
+            val hk = 1f - 0.25f * scF
+            // v21：キック・ベース・ランブル以外の合計の 2.5〜6kHz を、大きいときだけ下げる
+            var restL = 0f
+            var restR = 0f
+            if (v21) {
+                // room・ディレイの戻りは 1 サンプル前の値を使う
+                restL = cb[i] + room.outL * 0.6f + kl[i] * 0.55f * hk + dly.outL * 0.7f * hk
+                restR = cb[i] + room.outR * 0.6f + kr[i] * 0.55f * hk + dly.outR * 0.7f * hk
+                val bdl = tameDL.band(h0)
+                val bdr = tameDR.band(h1)
+                val brl = tameRL.band(restL)
+                val brr = tameRR.band(restR)
+                val al21 = abs(bdl + brl)
+                val ar21 = abs(bdr + brr)
+                val pk21 = if (al21 > ar21) al21 else ar21
+                tameEnv += (pk21 - tameEnv) * (if (pk21 > tameEnv) tameAtk else tameRel)
+                // ゲインは 1〜0.5。2.4 倍して引くと、真ん中（4kHz 付近）で最大約 6dB 下がる
+                var g21 = if (tameEnv > 0.06f) 0.06f / tameEnv else 1f
+                if (g21 < 0.5f) g21 = 0.5f
+                val cut21 = (1f - g21) * 2.4f
+                h0 = tameDL.out(h0, bdl, cut21)
+                h1 = tameDR.out(h1, bdr, cut21)
+                restL = tameRL.out(restL, brl, cut21)
+                restR = tameRR.out(restR, brr, cut21)
+            }
             val dl = sat18((kk * 0.9f + h0) * 1.1f) * 0.9f
             val dr = sat18((kk * 0.9f + h1) * 1.1f) * 0.9f
             rev.process((h0 + h1) * 0.4f)
@@ -1045,15 +1155,21 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
             // フックのディレイ：低域を切って、グルーヴの一部として鳴らす
             dhp += (sn[i] - dhp) * 0.05f
             dly.process(sn[i] - dhp)
-            val hk = 1f - 0.25f * scF
 
             // 暗い残響への送り：クラップ 0.35・打楽器 0.15・フック 0.18・合いの手 0.25・ハット 0.05
             room.process(
                 cb[i] * 0.35f + (pl[i] + pr[i]) * 0.075f + (kl[i] + kr[i]) * 0.09f + (ql[i] + qr[i]) * 0.125f + (tl + tr) * 0.025f
             )
 
-            var l = dl + cb[i] + room.outL * 0.6f + bs + rm + at + kl[i] * 0.55f * hk + rev.outL * 0.06f + dly.outL * 0.7f * hk
-            var r = dr + cb[i] + room.outR * 0.6f + bs + rm + at + kr[i] * 0.55f * hk + rev.outR * 0.06f + dly.outR * 0.7f * hk
+            var l: Float
+            var r: Float
+            if (v21) {
+                l = dl + restL + bs + rm + at + rev.outL * 0.06f
+                r = dr + restR + bs + rm + at + rev.outR * 0.06f
+            } else {
+                l = dl + cb[i] + room.outL * 0.6f + bs + rm + at + kl[i] * 0.55f * hk + rev.outL * 0.06f + dly.outL * 0.7f * hk
+                r = dr + cb[i] + room.outR * 0.6f + bs + rm + at + kr[i] * 0.55f * hk + rev.outR * 0.06f + dly.outR * 0.7f * hk
+            }
 
             // マスター：やさしいコンプ（リミッター）
             val al = abs(l)
@@ -1092,7 +1208,7 @@ private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f)
  */
 class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", val ver: Int = 18) : DjLive {
     private val plan = Plan18(startSeed, mask, ver)
-    private val core = Core18(ver >= 19, ver >= 20)
+    private val core = Core18(ver >= 19, ver >= 20, ver >= 21)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<E18>(512)

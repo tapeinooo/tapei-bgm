@@ -909,6 +909,8 @@ class Plan18(val seed: Long, mask: Long, val ver: Int = 18) {
 
         // フック（トラックの顔）：前の 2 トラックと違うものへ
         val hmask = FloatArray(Hk18.N) { if (((hookMask shr it) and 1) == 1) Mood18.hook[mode][it] else 0f }
+        // v21：METAL PING は選ばれにくく（重みだけ。乱数を引く数は同じ）
+        if (ver >= 21) hmask[2] *= 0.5f
         val bkey = "A$bassD"
         val hw = weights(hmask, "J", ex[5], aiJ, hookHist) { i -> pb(bkey, "J$i") }
         val hi = pickW(r, hw)
@@ -1165,12 +1167,15 @@ object Gen18 {
                 val roll = m.fill == 2 || m.fill == 3
                 for (s in 0 until 16) {
                     val inRoll = roll && s >= 12
-                    val add16 = m.active(Micro19.HAT16, rb) && (s and 1) == 1 && t.hatPat[s] == 0
+                    var add16 = m.active(Micro19.HAT16, rb) && (s and 1) == 1 && t.hatPat[s] == 0
+                    // v21：16 分の飾りは最大 8 小節続けて、4 小節は休む
+                    if (add16 && p.ver >= 21 && x != null && (rb + (h10(0, x.key, 2102) * 3f).toInt() * 4) % 12 >= 8) add16 = false
                     if (!inRoll && !add16) continue
                     // もともと鳴るハットには重ねない
                     if (t.hatPat[s] > 0 && !(g[4] > 0.001f && t.openPat[s] > 0)) continue
                     val sw = x?.hatShift(s, step, t.swing) ?: 0.0
-                    val vv = hv * (if (inRoll) 0.3f + 0.08f * (s - 12) else 0.3f * m.amt(Micro19.HAT16, rb, s))
+                    var vv = hv * (if (inRoll) 0.3f + 0.08f * (s - 12) else 0.3f * m.amt(Micro19.HAT16, rb, s))
+                    if (!inRoll && p.ver >= 21) vv *= 0.8f
                     val pan = if (s and 2 == 0) -0.12f else 0.12f
                     out.add(E18(t0 + (s * step + sw).toInt(), E18.HAT, vv, pan, 0.8f, 0f, 0f, 0))
                 }
@@ -1191,12 +1196,23 @@ object Gen18 {
                 val metF = Dsp.mtof(60 + (((t.tonic % 12) + 12) % 12))
                 val extraOn = if (m != null) m.active(Micro19.PERC2, rb) else mode == 2 && grooveBlock
                 val extra = if (extraOn) (if (variation) t.perc1 else t.perc2) else null
+                // v21：ライド／メタルは、8 小節おきにアクセントだけにして耳を休ませる
+                val thin = p.ver >= 21 && x != null && (t.percChar == 0 || t.percChar == 3) &&
+                    (rb / 8 + (if (h10(0, x.key, 2101) < 0.5f) 1 else 0)) % 2 == 1
                 for (k in 0 until 2) {
                     val pp = if (k == 0) pat else extra
                     if (pp == null) continue
+                    // アクセント（0.7 以上）がない型は、1 つおきに残す
+                    val hasAccent = thin && pp.any { it >= 89 }
+                    var ord = 0
                     for (s in 0 until 16) {
                         val c = pp[s]
                         if (c == 0) continue
+                        if (thin) {
+                            val keep = if (hasAccent) c >= 89 else ord % 2 == 0
+                            ord++
+                            if (!keep) continue
+                        }
                         if (k == 1 && pat[s] > 0) continue
                         if (c < 60 && h10(b, s, t.idx + 13) > 0.9f) continue
                         var f = 0f
@@ -1213,6 +1229,7 @@ object Gen18 {
                         val pan = (if (s % 3 == 0) -0.25f else 0.25f)
                         var pvv = vv
                         if (x != null) pvv *= x.curve(rb, s) * (if (k == 1 && m != null) m.amt(Micro19.PERC2, rb, s) else 1f)
+                        if (thin) pvv *= 0.7f
                         out.add(E18(maxOf(0, t0 + (s * step).toInt() + nudge), E18.PERC, pvv, f, t.percDm, pan, 1f, t.percChar))
                     }
                 }
@@ -1253,12 +1270,24 @@ object Gen18 {
             }
             // v19：奇数の長さの小さな合いの手（キーの根音か 5 度）
             if (x != null && m != null && x.counterLen > 0 && !inBrk && rb >= t.tHook && rb < t.tOut && m.active(Micro19.COUNTER, rb)) {
-                val cf = Dsp.mtof(72 + (((t.tonic % 12) + 12) % 12) + (y?.counterInt ?: x.counterInt))
+                val v21 = p.ver >= 21
+                var cm = 72 + (((t.tonic % 12) + 12) % 12) + (y?.counterInt ?: x.counterInt)
+                if (v21) {
+                    // v21：低い音域（根音か 5 度だけ。G4 より上は 1 オクターブ下げる）
+                    cm = 60 + (((t.tonic % 12) + 12) % 12) + (if ((y?.counterInt ?: x.counterInt) == 7) 7 else 0)
+                    if (cm > 67) cm -= 12
+                }
+                val cf = Dsp.mtof(cm)
+                // v21：8 小節鳴ったら 8 小節休む
+                val rest = v21 && (rb / 8 + (if (h10(0, x.key, 2100) < 0.5f) 1 else 0)) % 2 == 1
                 for (s in 0 until 16) {
+                    if (rest) break
                     if ((rb * 16 + s) % x.counterLen != 0) continue
                     // v20：フックが鳴る所は休む（かけ合い）
                     if (y != null && y.patAt(rb).vel[s] > 0) continue
-                    val v = 0.25f * mm[3] * m.amt(Micro19.COUNTER, rb, s) * x.curve(rb, s)
+                    var v = 0.25f * mm[3] * m.amt(Micro19.COUNTER, rb, s) * x.curve(rb, s)
+                    // v21：小さめにして、1 つおきに弱く
+                    if (v21) v *= if (((rb * 16 + s) / x.counterLen) % 2 == 1) 0.6f * 0.6f else 0.6f
                     out.add(E18(t0 + (s * step).toInt(), E18.PERC, v, cf, 0.5f, 0.35f, 1f, 3, 1f))
                 }
             }
