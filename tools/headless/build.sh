@@ -24,7 +24,7 @@ python3 -I "$H/patch.py" "$S/Stream18Renderer.kt" "$H/out/gen/Stream18Renderer.k
 SRC=()
 for f in "$S"/*.kt; do
   case "$(basename "$f")" in
-    Ui.kt|SettingsUi.kt|UpdateUi.kt|Updater.kt|MainActivity.kt|PlayerService.kt|Pixel.kt|JpFont.kt|Dj.kt|App.kt|Engine.kt|AiDj.kt|Stream18Renderer.kt) ;;
+    Ui.kt|SettingsUi.kt|UpdateUi.kt|Updater.kt|MainActivity.kt|PlayerService.kt|Pixel.kt|JpFont.kt|Dj.kt|App.kt|Engine.kt|AiDj.kt|RefLearn.kt|Stream18Renderer.kt) ;;
     *) SRC+=("$f") ;;
   esac
 done
