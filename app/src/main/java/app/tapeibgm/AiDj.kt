@@ -899,10 +899,12 @@ object AiDj {
         return if (cached.isNotEmpty()) cached else listOf("gemini-2.5-flash-lite", "gemini-2.5-flash")
     }
 
+    @Synchronized
     private fun dropModel(n: String) {
         saveModels(cachedModels().filter { it != n })
     }
 
+    @Synchronized
     private fun loadCool() {
         if (coolLoaded) return
         coolLoaded = true
@@ -913,6 +915,7 @@ object AiDj {
         }
     }
 
+    @Synchronized
     private fun setCool(n: String, until: Long) {
         cool[n] = until
         val o = JSONObject()
@@ -946,6 +949,7 @@ object AiDj {
         return out
     }
 
+    @Synchronized
     private fun recordUse(n: String) {
         val m = HashMap(usageToday())
         m[n] = (m[n] ?: 0) + 1
@@ -955,6 +959,7 @@ object AiDj {
     }
 
     /** 試す順：tiers の順に、各層は安定版を回して（使いを散らす）、そのあとプレビュー版 */
+    @Synchronized
     private fun candidates(all: List<String>, tiers: IntArray): List<String> {
         val now = System.currentTimeMillis()
         val out = ArrayList<String>()
@@ -971,6 +976,27 @@ object AiDj {
             out.addAll(pre)
         }
         return out
+    }
+
+    // ---- 参考曲（動画を聴く呼び出し。RefLearn から） ----
+
+    /** 動画を聴けるのは Gemini だけ。pro → flash → flash-lite の順に、休んでいないものを層ごとに 2 つまで */
+    internal fun videoModels(key: String): List<String> {
+        loadCool()
+        val list = candidates(models(key).filter { it.startsWith("gemini-") }, intArrayOf(0, 1, 2))
+        return list.groupBy { tierOf(it) }.values.flatMap { it.take(2) }
+    }
+
+    internal fun videoOk(model: String) {
+        lastModel = model
+        recordUse(model)
+        refreshLine()
+    }
+
+    /** 制限（429）・サーバーの不調はモデルを休ませる。モデルが無い（404）ときは一覧から外す。400 はここに渡さない */
+    internal fun videoFailed(model: String, code: Int, resp: String) {
+        if (code == 404 && !resp.contains("models/")) return
+        errFor(model, code, resp)
     }
 
     private class ModelEx(val kind: Int, msg: String) : RuntimeException(msg)
