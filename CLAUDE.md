@@ -169,7 +169,11 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 - **画面**：LaneUi（slot 18=CELL・19=CELL 2、id 9000/9001、key は音色か AI の番号）。`nowPlaying10` の `morph` が `PHASE 5/16 · Am7`（`Plan10.status14`。英語なので `PixText.tag` はそのまま通す）、`barsLeft` は次の歩までの小節数。keyName は `homeTonic`。
 - 守ること：メロディのような目立つ線にしない・音は静かめ（セルはドラムの少し下）・確保は最初だけ・乱数は区間を作るときだけ・v13 以前を変えない。
 
-## v22（いまの標準）：うねる低音が主役の、深いミニマル
+## v23（いまの標準）：v22 のミックスと編曲の立て直し
+
+- `SongPlan.CURRENT_VER = 23`。追加は **Mix23.kt**（音量・広がりの定数と 4 小節の編成 `Arr23`）と `ver >= 23` の分岐・`Core18(…, v23)` の `mix23` だけ。**ver≤22 の音は変えない**。新しい判断は `h10`（salt 2300 番台）だけ。音量を変えるときは `tools/headless/`（`build.sh` → `run.sh 23` で測る）を使う。
+
+## v22：うねる低音が主役の、深いミニマル
 
 - ユーザーの声：「このチャンネルの音楽がめちゃくちゃ参考になる。寄せてください」（深いミニマル／ディープテックのミックス）。アプリの画面にチャンネル名は出さない。
 - `SongPlan.CURRENT_VER = 22`。追加は **Deep22.kt**（`Trk22`）と `ver >= 22` の分岐・`Core18(…, v22)` の分岐だけ。**ver≤21 の音は変えない**。新しい判断は `h10`（salt 2200 番台）だけで、古い Random は引かず、古い表の大きさも変えない。

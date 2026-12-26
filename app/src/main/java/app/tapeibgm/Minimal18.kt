@@ -1111,6 +1111,17 @@ object Gen18 {
             val rb = b - t.start
             t.gains(rb, g, ghostMul)
             val inBrk = rb >= t.tBrk && rb < t.tDrop
+            // v23：ブレイクでもベース・ハット・打楽器を少し残す（落ち込みを小さくする）。DROP の前の 1 小節はベースの後半を抜く
+            val v23 = p.ver >= 23
+            var brkPos = 0f
+            if (v23 && inBrk) {
+                brkPos = (rb - t.tBrk).toFloat() / maxOf(1, t.tDrop - t.tBrk).toFloat()
+                if (rb >= t.bIn / 2 && rb < t.tMix) {
+                    g[2] = (if (mode == 5) 0.1f else 0.38f) + 0.2f * brkPos
+                    g[3] = 0.45f
+                    g[5] = 0.55f
+                }
+            }
             val variation = rb >= t.tDrop && rb < t.tMix
             val grooveBlock = rb >= t.tG1 && rb < t.tOut && !inBrk
             // v19：4 小節ごとの小さな編曲
@@ -1119,6 +1130,7 @@ object Gen18 {
             val x = if (p.ver >= 19) Trk19.of(p, t) else null
             val z = if (p.ver >= 22) Trk22.of(p, t) else null
             val kickHz = y?.kickHz ?: 0f
+            val cell = if (v23 && z != null) Arr23.cell(t, rb, z.key) else null
             if (x != null) {
                 // 出入りは 8〜16 小節かけて
                 g[3] *= minOf(1f, (rb + 1) / 8f)
@@ -1127,6 +1139,8 @@ object Gen18 {
                 g[6] *= ((rb - t.tHook + 2) / 9f).coerceIn(0f, 1f)
             }
             if (m != null && !m.active(Micro19.OPEN, rb)) g[4] = 0f
+            // v23：オープンハットは 4 小節の編成で出し入れする
+            if (cell != null && grooveBlock) g[4] = g[3] * cell.open
             // v22：8 小節の色づけ（5・6 小節目は打楽器を薄く、7 小節目はクラップかオープンハットを抜く）
             val colour = z != null && grooveBlock
             val thinP = colour && (rb % 8 == 4 || rb % 8 == 5)
@@ -1159,7 +1173,14 @@ object Gen18 {
                 out.add(E18(t0 + (8 * step).toInt(), E18.RUMT, 0.5f, 0f, 0f, 0f, 0f, t.rumD))
             }
             // v22：うねるベースライン（主役）
-            if (z != null && g[2] > 0.001f) z.bass(rb, t0, step, g[2], out)
+            if (z != null && g[2] > 0.001f) {
+                if (cell == null) z.bass(rb, t0, step, g[2], out)
+                else {
+                    val from = out.size
+                    z.bass(rb, t0, step, g[2], out, if (inBrk) 0.05f + 0.6f * brkPos * brkPos else cell.bright)
+                    if (inBrk && rb == t.tDrop - 1) for (i in out.size - 1 downTo from) if (out[i].t >= t0 + (8 * step).toInt()) out.removeAt(i)
+                }
+            }
             // ベース（キーの根音の 1 音）
             if (z == null && g[2] > 0.001f) {
                 val pat = Dsg18.bassPat[t.bassD]
@@ -1195,7 +1216,11 @@ object Gen18 {
                         vv *= if (z != null) 0.85f * jit22(b, s, z.key, 2210) else x.hatVel[s]
                         dm = 0.85f + 0.3f * minOf(1f, vv)
                     }
-                    val pan = if (s and 2 == 0) -0.12f else 0.12f
+                    var pan = if (s and 2 == 0) -0.12f else 0.12f
+                    if (cell != null) {
+                        vv *= cell.hat * (if (mode == 5) 3.2f else 1f)
+                        pan *= 6f
+                    }
                     out.add(E18(t0 + (s * step + sw).toInt(), E18.HAT, vv, pan, dm, 0f, 0f, 0))
                 }
             }
@@ -1214,8 +1239,20 @@ object Gen18 {
                     var vv = hv * (if (inRoll) 0.3f + 0.08f * (s - 12) else 0.3f * m.amt(Micro19.HAT16, rb, s))
                     if (!inRoll && p.ver >= 21) vv *= 0.8f
                     if (z != null) vv *= jit22(b, s, z.key, 2211)
-                    val pan = if (s and 2 == 0) -0.12f else 0.12f
+                    var pan = if (s and 2 == 0) -0.12f else 0.12f
+                    if (cell != null) {
+                        vv *= cell.hat
+                        pan *= 6f
+                    }
                     out.add(E18(t0 + (s * step + sw).toInt(), E18.HAT, vv, pan, 0.8f, 0f, 0f, 0))
+                }
+            }
+            // v23：編成に 16 分がある 4 小節は、左右に散る細かいハット
+            if (cell != null && cell.hat16 && g[3] > 0.001f) {
+                for (s in 1 until 16 step 2) {
+                    if (t.hatPat[s] > 0) continue
+                    val vv = 0.34f * g[3] * mm[1] * jit22(b, s, z!!.key, 2301)
+                    out.add(E18(t0 + (s * step + step * z.swing).toInt(), E18.HAT, vv, if (s and 2 == 0) -0.9f else 0.9f, 0.9f, 0f, 0f, 0))
                 }
             }
             if (g[4] > 0.001f) {
@@ -1225,7 +1262,7 @@ object Gen18 {
                     val vv = (c / 127f) * g[4] * mm[1] * 0.85f * (if (mode == 5) 0.4f + 0.6f * se else 1f)
                     var oa = m?.amt(Micro19.OPEN, rb, s) ?: 1f
                     if (z != null) oa *= jit22(b, s, z.key, 2214)
-                    out.add(E18(t0 + (s * step).toInt(), E18.OPEN, vv * oa, 0.1f, if (x != null) 0.75f else 1f, 0f, 0f, 0))
+                    out.add(E18(t0 + (s * step).toInt(), E18.OPEN, vv * oa, if (cell != null) -0.45f else 0.1f, if (x != null) 0.75f else 1f, 0f, 0f, 0))
                 }
             }
             // パーカッション（1 つの性格）。後半の変奏では別のパターンに入れ替える
@@ -1266,8 +1303,12 @@ object Gen18 {
                         else if (x != null) nudge = (x.percOff[s] * step).toInt()
                         else if (h10(b, s, t.idx + 17) < 0.15f) nudge = ((h10(b, s, t.idx + 19) - 0.5f) * 2f * 0.006f * Dsp.SR).toInt()
                         val vv = (c / 127f) * g[5] * mm[2] * (1f + 0.12f * nz) * (if (k == 1) 0.6f else 1f) * (if (mode == 5) 0.4f + 0.6f * se else 1f)
-                        val pan = (if (s % 3 == 0) -0.25f else 0.25f)
+                        var pan = (if (s % 3 == 0) -0.25f else 0.25f)
                         var pvv = vv
+                        if (cell != null) {
+                            pvv *= cell.perc * (if (mode == 5) 4f else 1f)
+                            pan *= 3f
+                        }
                         if (x != null) pvv *= x.curve(rb, s) * (if (k == 1 && m != null) m.amt(Micro19.PERC2, rb, s) else 1f)
                         if (thin) pvv *= 0.7f
                         if (z != null) pvv *= jit22(b, s, z.key, 2215) * (if (thinP) 0.7f else 1f)
@@ -1311,7 +1352,7 @@ object Gen18 {
                 }
                 val cg = lvl * minOf(1f, (rb - t.tG1 + 1) / 8f) * minOf(1.1f, mm[2]) * slp * (if (mode == 5) 0.6f else 1f)
                 for (s in steps) {
-                    var v = cg * (if (soft) 1f else m?.amt(Micro19.CLAP, rb, s) ?: 1f)
+                    var v = cg * (if (soft) 1f else m?.amt(Micro19.CLAP, rb, s) ?: 1f) * (cell?.clap ?: 1f)
                     var late = x.percOff[s] * step
                     if (z != null) {
                         v *= jit22(b, s, z.key, 2216)
@@ -1324,7 +1365,7 @@ object Gen18 {
             if (z != null && g[3] > 0.001f && !inBrk && rb >= t.tG1 && rb < t.tOut && mode != 5) {
                 val s = z.rimStep
                 val v = 0.36f * 0.45f * minOf(1f, (rb - t.tG1 + 1) / 8f) * slp * jit22(b, s, z.key, 2217)
-                out.add(E18(t0 + (s * step + step * z.swing).toInt(), E18.RIM22, v, 0f, 0f, 0f, 0f, 0))
+                out.add(E18(t0 + (s * step + step * z.swing).toInt(), E18.RIM22, v * (cell?.perc ?: 1f), 0f, 0f, 0f, 0f, 0))
             }
             // v19：奇数の長さの小さな合いの手（キーの根音か 5 度）
             if (x != null && m != null && (z == null || z.hookMode == 0) && x.counterLen > 0 && !inBrk && rb >= t.tHook && rb < t.tOut && m.active(Micro19.COUNTER, rb)) {
@@ -1349,18 +1390,28 @@ object Gen18 {
                     out.add(E18(t0 + (s * step).toInt(), E18.PERC, v, cf, 0.5f, 0.35f, 1f, 3, 1f))
                 }
             }
+            // v23：返事のダブ・コード（編成にある 4 小節の 2・4 小節目の後ろ）
+            if (cell != null && cell.answer && y != null && g[6] > 0.001f && rb % 2 == 1) {
+                val ch = Trk20.pack(y.tonicChord, false)
+                for ((s, pan) in arrayOf(10 to -0.7f, 14 to 0.7f)) {
+                    val lv = if (s == 10) 0.5f else 0.32f
+                    out.add(E18(t0 + (s * step).toInt(), E18.HOOK, lv * g[6] * mm[3], y.tonicChord[0].toFloat(), 0.45f, 0.75f, pan, 0, 0f, ch))
+                }
+            }
             // フック（トラックの顔）。パターンはずっと同じ。変奏は最後のグルーヴの 1 音だけ
             if (g[6] > 0.001f && (m == null || m.hookActive(rb))) {
                 // v22：フックを置かないトラックは、まばらなダブ・コードだけか、何も鳴らさない
                 if (z != null && z.hookMode != 0) {
-                    if (z.hookMode == 1 && y != null) {
+                    // v23：フックなしのトラックにも、まばらなコードを置く（中域が空にならないように）
+                    if ((z.hookMode == 1 || v23) && y != null) {
                         val ch = Trk20.pack(y.tonicChord, false)
                         for (pos in z.stab) {
                             if (pos / 16 != rb % 2) continue
                             val s = pos % 16
                             val sw = if (s and 1 == 1) step * z.swing else 0.0
                             val pan = if (s and 1 == 0) 0.15f else -0.15f
-                            out.add(E18(t0 + (s * step + sw).toInt(), E18.HOOK, 0.55f * g[6] * mm[3], y.tonicChord[0].toFloat(), 0.3f, minOf(1f, 0.6f * mm[7]), pan, 0, 0f, ch))
+                            val hv = 0.55f * g[6] * mm[3] * (cell?.hook ?: 1f) * (if (cell != null && mode == 5) 0.7f else 1f)
+                            out.add(E18(t0 + (s * step + sw).toInt(), E18.HOOK, hv, y.tonicChord[0].toFloat(), if (cell != null) 0.25f + 0.3f * cell.bright else 0.3f, minOf(1f, 0.6f * mm[7]), if (cell != null) pan * 4f else pan, 0, 0f, ch))
                         }
                     }
                     continue
@@ -1385,7 +1436,13 @@ object Gen18 {
                 if (t.autoKind == 1 && rb >= t.tG1) send *= 0.75f + 0.5f * tri(rb.toFloat(), t.autoPer)
                 if (send > 1f) send = 1f
                 if (y != null && x != null) {
-                    Micro20.hook(t, y, x, rb, t0, step, g[6] * mm[3] * 0.9f * (if (z != null) 0.708f else 1f), cut, send, tension, out)
+                    val from = out.size
+                    Micro20.hook(t, y, x, rb, t0, step, g[6] * mm[3] * 0.9f * (if (z != null) 0.708f else 1f) * (cell?.hook ?: 1f), cut, send, tension, out)
+                    // v23：左右の振りを大きく
+                    if (cell != null) for (i in from until out.size) {
+                        val e = out[i]
+                        out[i] = E18(e.t, e.ty, e.v, e.a, e.b, e.c, e.d * 4f, e.n, e.x, e.ch)
+                    }
                     continue
                 }
                 var throwStep = -1
@@ -1436,10 +1493,14 @@ object Gen18 {
         ra *= g[1]
         val zp = if (p.ver >= 22) Trk22.of(p, pt) else null
         if (zp != null) ra *= if (zp.rumble) 0.6f else 0f
-        val atmo = g[7] * (if (zp != null) 0.08f else 0.10f) * mm[6]
+        var atmo = g[7] * (if (zp != null) 0.08f else 0.10f) * mm[6]
+        // v23：雰囲気の音はどのトラックにも置き、ブレイクでは大きくする
+        if (p.ver >= 23 && rb >= pt.tIntro && rb < pt.tMix) atmo = if (inBrk) (if (mode == 5) 0.07f else 0.24f) * mm[6] else maxOf(atmo, 0.045f * mm[6])
         val bpm = (240.0 * Dsp.SRD / bs).toFloat()
         val beats = Hk18.delayBeats[pt.hook.delay.coerceIn(0, Hk18.delayBeats.size - 1)]
-        val an = ((zp?.atmoType ?: pt.atmo) + 1) + 8 * pt.rumD
+        var at = zp?.atmoType ?: pt.atmo
+        if (p.ver >= 23 && (at < 0 || at == 3)) at = 4
+        val an = (at + 1) + 8 * pt.rumD
         out.add(E18(t0, E18.AUTO, bpm, fb, ra, atmo, beats, an, Dsp.mtof(pt.bassMidi())))
     }
 }

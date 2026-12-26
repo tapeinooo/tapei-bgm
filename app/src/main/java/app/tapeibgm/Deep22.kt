@@ -37,7 +37,7 @@ class Trk22(
     val name: String get() = NAMES[groove]
 
     /** ベース 1 小節。4 小節で 1 まわり（2 小節目はオクターブを 1 つ根音に、4 小節目は次の根音へ歩くフィル） */
-    fun bass(rb: Int, t0: Int, step: Double, level: Float, out: ArrayList<E18>) {
+    fun bass(rb: Int, t0: Int, step: Double, level: Float, out: ArrayList<E18>, bright: Float = 0f) {
         val h = (rb % 2) * 16
         val vel = IntArray(16) { pat[h + it] }
         val of = IntArray(16) { off[h + it] }
@@ -68,7 +68,7 @@ class Trk22(
             }
             prevF = f
             val gate = (len * step / Dsp.SRD).toFloat()
-            out.add(E18(t0 + (s * step).toInt(), E18.BASS22, vel[s] / 127f * level, f, gate, from, 0f, 0))
+            out.add(E18(t0 + (s * step).toInt(), E18.BASS22, vel[s] / 127f * level, f, gate, from, bright, 0))
         }
     }
 

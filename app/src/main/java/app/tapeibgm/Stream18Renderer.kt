@@ -296,7 +296,11 @@ private class Bass22 {
     private val fdec = Dsp.coef(0.08f)
     private val gl = Dsp.coef(0.012f)
 
-    fun hit(freq: Float, v: Float, gateS: Float, from: Float) {
+    /** v23：フィルターの開き（-1 は v22 の音のまま） */
+    private var bright = -1f
+
+    fun hit(freq: Float, v: Float, gateS: Float, from: Float, br: Float = -1f) {
+        bright = br
         target = freq
         f = if (from > 0f) from else freq
         velT = v
@@ -335,14 +339,17 @@ private class Bass22 {
             }
             vel += (velT - vel) * 0.02f
             fenv *= fdec
-            val fc = (200f + 500f * fenv) * (0.85f + 0.3f * vel)
+            val br = bright
+            val fc = if (br < 0f) (200f + 500f * fenv) * (0.85f + 0.3f * vel)
+            else (210f + 260f * br + (600f + 900f * br) * fenv) * (0.85f + 0.3f * vel)
             val g = 2f * Dsp.sinT(fc / (2f * Dsp.SR))
-            val x = Dsp.sinT(p1) + 0.35f * (p2 * 2f - 1f)
+            val x = Dsp.sinT(p1) + (if (br < 0f) 0.35f else 0.45f + 0.3f * br) * (p2 * 2f - 1f)
             lo1 += g * bd1
             bd1 += g * (x - lo1 - 1.3f * bd1)
             lo2 += g * bd2
             bd2 += g * (lo1 - lo2 - 1.3f * bd2)
-            val s = sat18((lo2 + 0.7f * Dsp.sinT(p3)) * 0.9f)
+            // v23：少し強く歪ませて、200〜800Hz の倍音で小さいスピーカーでも聞こえるようにする
+            val s = if (br < 0f) sat18((lo2 + 0.7f * Dsp.sinT(p3)) * 0.9f) else sat18((lo2 + 0.55f * Dsp.sinT(p3)) * 1.8f) * 0.62f
             val e = amp * vel
             o[i] += s * e * 0.42f
             if (e > be[i]) be[i] = e
@@ -861,6 +868,7 @@ private class Dly18 {
         cur += (target - cur) * 0.0003f
         var rp = w.toFloat() - cur
         if (rp < 0f) rp += size.toFloat()
+        if (rp >= size.toFloat()) rp = 0f
         val i0 = rp.toInt()
         val fr = rp - i0.toFloat()
         val i1 = if (i0 + 1 >= size) 0 else i0 + 1
@@ -1010,7 +1018,7 @@ private class Tame21 {
  * v18 の音の心臓部（声・サイドチェイン・ドラムバス・ディレイ・マスターの軽いコンプ／リミッター）。
  * 流れ（Stream18Renderer）と試し聴き（PreviewPlayer18）が共有する。確保は作るときだけ。
  */
-internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false, private val v21: Boolean = false, private val v22: Boolean = false) {
+internal class Core18(private val v19: Boolean = false, private val v20: Boolean = false, private val v21: Boolean = false, private val v22: Boolean = false, private val v23: Boolean = false) {
     private val bass22 = Bass22()
     private val rim = Rim22()
     private var duck22 = 0f
@@ -1141,7 +1149,7 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
                 }
             }
             E18.CLAP -> clap.hit(e.v, e.a)
-            E18.BASS22 -> bass22.hit(e.a, e.v, e.b, e.c)
+            E18.BASS22 -> bass22.hit(e.a, e.v, e.b, e.c, if (v23) e.d else -1f)
             E18.RIM22 -> rim.hit(e.v)
             E18.RUMT -> rum.pulse(e.v)
             E18.BASS -> bass.hit(e.a, e.v, e.b, e.c)
@@ -1196,6 +1204,10 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
 
     fun mix(oL: FloatArray, oR: FloatArray, n: Int) {
         val room = room19
+        if (room != null && v23) {
+            mix23(room, oL, oR, n)
+            return
+        }
         if (room != null) {
             mix19(room, oL, oR, n)
             return
@@ -1365,6 +1377,141 @@ internal class Core18(private val v19: Boolean = false, private val v20: Boolean
             oR[i] = yr * g
         }
     }
+
+    // v23 の状態：ハットを丸めるローパスと、左右を広げる短いディレイ
+    private var h23aL = 0f
+    private var h23aR = 0f
+    private var h23bL = 0f
+    private var h23bR = 0f
+    private val wide = FloatArray(1024)
+    private var wideW = 0
+    private var wideHp = 0f
+    private var wideHp2 = 0f
+    private var sideHp = 0f
+    private var sideHp2 = 0f
+    private var low23a = 0f
+
+    /** v23 のミックス：キックを下げてベースを前に。上ものを聞こえる大きさにして、左右に広げる */
+    private fun mix23(room: Rev19, oL: FloatArray, oR: FloatArray, n: Int) {
+        dly.target = dBeats * 60f / (if (bpm > 60f) bpm else 124f) * Dsp.SR
+        fbC += (fbT - fbC) * 0.05f
+        dly.fb = if (fbC > 0.6f) 0.6f else fbC
+        for (i in 0 until n) {
+            val tg = ke[i] * 3.2f
+            val tgt = if (tg > 1f) 1f else tg
+            scF += (tgt - scF) * (if (tgt > scF) 0.35f else 0.00028f)
+            scS += (tgt - scS) * (if (tgt > scS) 0.35f else 0.00013f)
+            rumC += (rumT - rumC) * 0.0004f
+            atmoC += (atmoT - atmoC) * 0.0004f
+            duck22 *= duckDc
+            sc22 += (duck22 - sc22) * 0.01f
+
+            val kk = kb[i]
+            val rm = rum.process(kk) * rumC * (1f - 0.95f * scS) * Mix23.RUMBLE
+            val bs = bb[i] * (1f - 0.5f * sc22) * Mix23.BASS
+            var at = 0f
+            if (atmoC > 0.0003f) at = atmo.next() * atmoC * (1f - 0.3f * scF) * Mix23.ATMO
+
+            // ハット：2 段のローパス（約 8kHz）で、上の端をおさえる
+            h23aL += (hl[i] - h23aL) * 0.56f
+            h23aR += (hr[i] - h23aR) * 0.56f
+            h23bL += (h23aL - h23bL) * 0.56f
+            h23bR += (h23aR - h23bR) * 0.56f
+            val tl = h23bL * Mix23.HAT
+            val tr = h23bR * Mix23.HAT
+            val perL = (pl[i] + ql[i]) * Mix23.PERC
+            val perR = (pr[i] + qr[i]) * Mix23.PERC
+            val cl = cb[i] * Mix23.CLAP
+            val hk = 1f - 0.25f * scF
+            val hkL = kl[i] * 0.55f * hk * Mix23.HOOK
+            val hkR = kr[i] * 0.55f * hk * Mix23.HOOK
+            val dyL = dly.outL * 0.7f * hk * Mix23.FX
+            val dyR = dly.outR * 0.7f * hk * Mix23.FX
+            val rvL = room.outL * 0.6f * Mix23.FX
+            val rvR = room.outR * 0.6f * Mix23.FX
+
+            var h0 = tl * 0.5f + perL * 0.5f
+            var h1 = tr * 0.5f + perR * 0.5f
+            var restL = cl + hkL + dyL + rvL
+            var restR = cl + hkR + dyR + rvR
+            // 2.5〜6kHz は、大きいときだけ下げる（v21 と同じしくみ）
+            val bdl = tameDL.band(h0)
+            val bdr = tameDR.band(h1)
+            val brl = tameRL.band(restL)
+            val brr = tameRR.band(restR)
+            val al21 = abs(bdl + brl)
+            val ar21 = abs(bdr + brr)
+            val pk21 = if (al21 > ar21) al21 else ar21
+            tameEnv += (pk21 - tameEnv) * (if (pk21 > tameEnv) tameAtk else tameRel)
+            var g21 = if (tameEnv > Mix23.TAME) Mix23.TAME / tameEnv else 1f
+            if (g21 < 0.5f) g21 = 0.5f
+            val cut21 = (1f - g21) * 2.4f
+            h0 = tameDL.out(h0, bdl, cut21)
+            h1 = tameDR.out(h1, bdr, cut21)
+            restL = tameRL.out(restL, brl, cut21)
+            restR = tameRR.out(restR, brr, cut21)
+
+            // 左右の広がり：上ものの合計を約 200Hz より上だけ取り出し、11ms 遅らせて左右に逆向きで足す（モノラルにすると消える）
+            val up = (h0 + h1 + restL + restR) * 0.5f + at
+            wideHp += (up - wideHp) * 0.03f
+            val u1 = up - wideHp
+            wideHp2 += (u1 - wideHp2) * 0.03f
+            wide[wideW] = u1 - wideHp2
+            val side = wide[(wideW - 485) and 1023] * Mix23.WIDTH
+            wideW = (wideW + 1) and 1023
+
+            val dl = sat18((kk * Mix23.KICK * 0.9f + h0) * 1.1f) * 0.9f
+            val dr = sat18((kk * Mix23.KICK * 0.9f + h1) * 1.1f) * 0.9f
+            rev.process((h0 + h1) * 0.4f)
+            dhp += (sn[i] - dhp) * 0.05f
+            dly.process(sn[i] - dhp)
+            room.process(
+                cb[i] * 0.45f + (pl[i] + pr[i]) * 0.11f + (kl[i] + kr[i]) * 0.22f + (ql[i] + qr[i]) * 0.125f + (hl[i] + hr[i]) * 0.04f
+            )
+
+            var l = dl + restL + bs + rm + at + side + rev.outL * 0.06f
+            var r = dr + restR + bs + rm + at - side + rev.outR * 0.06f
+
+            // 約 90Hz より下を 1dB ほど下げる（このあと全版共通の LowMaster が低音を持ち上げるぶん）
+            val lm = (l + r) * 0.5f
+            low23a += (lm - low23a) * 0.0128f
+            l -= low23a * Mix23.LOW_CUT
+            r -= low23a * Mix23.LOW_CUT
+
+            // 低音はモノラル：左右の差は約 200Hz より下を切る
+            val md = (l + r) * 0.5f
+            var sd = (l - r) * 0.5f
+            sideHp += (sd - sideHp) * 0.03f
+            sd -= sideHp
+            sideHp2 += (sd - sideHp2) * 0.03f
+            sd -= sideHp2
+            l = md + sd
+            r = md - sd
+
+            val al = abs(l)
+            val ar = abs(r)
+            val pk = if (al > ar) al else ar
+            menv += (pk - menv) * (if (pk > menv) 0.05f else 0.0002f)
+            val gt = if (menv > 0.7f) (0.7f + (menv - 0.7f) * 0.3f) / menv else 1f
+            mg += (gt - mg) * (if (gt < mg) 0.01f else 0.0005f)
+            l = sat18(l * mg)
+            r = sat18(r * mg)
+
+            val yl = l - dcXL + 0.9985f * dcYL
+            dcXL = l
+            dcYL = yl
+            val yr = r - dcXR + 0.9985f * dcYR
+            dcXR = r
+            dcYR = yr
+            var g = 0.95f * Mix23.OUT
+            if (fadeN < 2000) {
+                g *= fadeN / 2000f
+                fadeN++
+            }
+            oL[i] = yl * g
+            oR[i] = yr * g
+        }
+    }
 }
 
 private class BarRec18(var t: Int, val bar: Int, val barSamples: Double, val bpm: Int)
@@ -1377,7 +1524,7 @@ private val LS18 = floatArrayOf(1.1f, 1.0f, 2.2f, 3f, 3f, 3.5f, 2.5f, 0f, 2.5f, 
  */
 class Stream18Renderer(val startSeed: Long, startSeg: Int, val mask: Long, favLog: String = "", val ver: Int = 18) : DjLive {
     private val plan = Plan18(startSeed, mask, ver)
-    private val core = Core18(ver >= 19, ver >= 20, ver >= 21, ver >= 22)
+    private val core = Core18(ver >= 19, ver >= 20, ver >= 21, ver >= 22, ver >= 23)
     private val announced = HashSet<Int>()
     private var aiRev = -1
     private val pending = ArrayList<E18>(512)
