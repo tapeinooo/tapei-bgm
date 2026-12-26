@@ -114,9 +114,13 @@ internal fun SetChip(text: String, selected: Boolean, color: Color = Pal.Mint, m
     }
 }
 
+/** ON と OFF を並べ、今の状態の方だけを光らせる（押した方の状態になる。1 つだけだと「押すとどうなるか」と読めて紛らわしいため） */
 @Composable
 private fun SetSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
-    SetChip(if (on) "ON" else "OFF", on, Pal.Mint, Modifier.widthIn(min = 72.dp)) { onChange(!on) }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        SetChip("ON", on, Pal.Mint, Modifier.widthIn(min = 56.dp)) { if (!on) onChange(true) }
+        SetChip("OFF", !on, Pal.Muted, Modifier.widthIn(min = 56.dp)) { if (on) onChange(false) }
+    }
 }
 
 /** 言葉（折り返す）と、右のスイッチ */
