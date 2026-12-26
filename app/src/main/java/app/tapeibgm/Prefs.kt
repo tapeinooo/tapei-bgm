@@ -2,6 +2,7 @@ package app.tapeibgm
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -56,6 +57,69 @@ object Prefs {
     var dashOpen: Boolean
         get() = p().getBoolean("dash_open2", true)
         set(v) = p().edit().putBoolean("dash_open2", v).apply()
+
+    // ---- 参考曲ライブラリ（覚えた型） ----
+    private const val REF_MAX = 60
+
+    /** 型の一覧が変わるたびに増える（設定画面が見る） */
+    val refRev = MutableStateFlow(0)
+
+    /** 新しい曲を覚えた型から作る割合 0〜100 %（曲作りで使うのは、これからの版） */
+    var refShare: Int
+        get() = p().getInt("ref_share", 50).coerceIn(0, 100)
+        set(v) = p().edit().putInt("ref_share", v.coerceIn(0, 100)).apply()
+
+    /** 覚えた順（古いものが先） */
+    @Synchronized
+    fun refStyles(): List<RefStyle> {
+        val s = p().getString("ref_styles", null) ?: return emptyList()
+        val out = ArrayList<RefStyle>()
+        try {
+            val arr = JSONArray(s)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(RefStyle.fromJson(o) ?: continue)
+            }
+        } catch (e: Exception) {
+            // 読めなければ空として扱う
+        }
+        return out
+    }
+
+    private fun saveRefStyles(list: List<RefStyle>) {
+        val arr = JSONArray()
+        for (r in list) arr.put(r.toJson())
+        p().edit().putString("ref_styles", arr.toString()).apply()
+        refRev.value = refRev.value + 1
+    }
+
+    /** 足す。同じ動画の同じ場所は入れ替え。60 を超えたら、オフの古いものから（なければ古いものから）外す */
+    @Synchronized
+    fun addRefStyles(added: List<RefStyle>) {
+        val list = refStyles().filter { old -> added.none { it.url == old.url && it.startSec == old.startSec } }.toMutableList()
+        list.addAll(added)
+        while (list.size > REF_MAX) {
+            val off = list.indexOfFirst { !it.enabled }
+            list.removeAt(if (off >= 0) off else 0)
+        }
+        saveRefStyles(list)
+    }
+
+    @Synchronized
+    fun setRefEnabled(id: String, on: Boolean) {
+        saveRefStyles(refStyles().map { if (it.id == id) it.copy(enabled = on) else it })
+    }
+
+    @Synchronized
+    fun removeRefStyle(id: String) {
+        saveRefStyles(refStyles().filter { it.id != id })
+    }
+
+    /** この型から作った曲が「いい」と言われたとき（曲作りで使う版から呼ぶ） */
+    @Synchronized
+    fun likeRefStyle(id: String, delta: Int = 1) {
+        saveRefStyles(refStyles().map { if (it.id == id) it.copy(likes = it.likes + delta) else it })
+    }
 
     // ---- お気に入り ----
     fun favorites(): List<Fav> {

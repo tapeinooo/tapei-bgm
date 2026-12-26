@@ -136,7 +136,7 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 ## v13：AI は「好みの分析」と「新しい素材の創造」だけ
 
 - `SongPlan.CURRENT_VER = 13`。Engine.makeSource が ver>=13 で `Stream10Renderer(..., v11, v12, v13)`、Plan10 に `v13` の印。**v12 以前の再生は変えない**：変更はすべて `if (v13)` の中（乱数の引く回数も ver≤12 は同じ。ネタ帳が空なら v13 の選びの表は v12 と同じ）。
-- **AI の使い方は 2 つだけ。文字での要望はない**（SayBox・`say`・`userRequest`・`reply` は削除。v12 以前の方向づけの呼び出しは ver<13 の流れにだけ残る）。通信は更新の確認と Gemini のみ。ログにキーは出さない。モデルは既存の自動選び（`askAuto`、良いモデルから・4 回まで・制限は休ませる）。キー・ネットがなければ何もせず、端末の中だけで動く。
+- **AI の使い方は 2 つだけ。文字での要望はない**（SayBox・`say`・`userRequest`・`reply` は削除。v12 以前の方向づけの呼び出しは ver<13 の流れにだけ残る）。通信は更新の確認と Gemini のみ（参考曲ライブラリだけは YouTube の動画ページも読む）。ログにキーは出さない。モデルは既存の自動選び（`askAuto`、良いモデルから・4 回まで・制限は休ませる）。キー・ネットがなければ何もせず、端末の中だけで動く。
 - **好みの分析**（AiDj.tasteDue → runTaste、AiLib.kt の `AiTaste`）：評価が約 10 件（`Learn.ratingCount` の差。初めては 5 件）かつ 15 分以上あけて、または 1 日 1 回。送るのは `Learn.historyForTaste`（Rec の target・点・`ctx`＝そのときの設計/味/ムード/BPM/密度・何分前）と設計の一覧。返事 JSON：`summary`（日本語 2〜4 行）・`designBias`（設計キー→倍率）・`flavourBias`・`moodHints`（focus/groove/chill/deep）・`bpmPref`（slow/midLow/midHigh/fast）・`densityPref`（sparse/mid/full）・`explore`。`AiTaste.parse` が知らないキーを捨て、倍率を 0.5〜1.8 に収める。`Learn.snapshotDir(useAi=true)`（ver>=13 のとき）の `mixPrior` が、ゆるく混ぜる（評価のない音は差の半分まで・評価のある音は差の 3 割・新しさで薄れる・最後は 0.35〜2.5）。混ぜた結果は ふつうの `b`（好みの倍率の写し）としてログに入る。約 25% の寄り道は変えない。
 - **新しい素材の創造**（AiDj.makeDue → runMake、`AiLib.parseNew`）：聞いた時間（`Learn.listenMinutes`）で 20〜40 分ごと、ネタ帳が 8 個未満・3 日 新しいものなしなら 8 分で。返事 JSON：`items`（最大 6）と任意の `setIdea`。item の形は type=perc/bass/stab/kick（`name` 英大文字 12 字・`ja` 12 字・`base`/`kind`＝土台の設計・`steps`＝16 ステップの強さ 0〜127、perc は `euclid`{k,n,rot} でもよい・bass は `notes`＝0/7/10/12 だけ・stab は `chord`＝許す音程だけ 3〜6 音・音の値は `AiLib.paramNames`）。`AiLib.build` が全部を範囲に収める（ヒット数の上限・音の値の下限と上限・小数は 4 桁に丸めて JSON で往復しても同じ）。`setIdea` は `steps`[{flavour, mood, minutes}]（20〜30 分）で、AiDj.stepSet が時間ごとに ふつうの `d`（味の目標＋ rm）として流れに渡す。
 - **AI のネタ帳**（AiLib、Prefs の JSON `ai_lib`）：約 200 個まで。いっぱいになったら `Learn.scoreOf` が低いもの→古いものから外す。番号は 100 以上でずっと増える（`K103` のような目印。評価・好みの倍率・Names10 は ふつうの設計と同じキーで動く。名前は `AiLib.nameJa/nameEn` が、消えたあとも覚えている）。LaneUi.ai が true なら、ホームの層の行に「AI」の印。設定の AI タブに一覧（▶ 試し聴き＝`Preview10.buildAi`・👍👎・✕ ＝ 6 秒は元に戻せる）。
@@ -172,6 +172,14 @@ https://raw.githubusercontent.com/tapeinooo/app-rules/main/RULES.md を開く）
 ## v23（いまの標準）：v22 のミックスと編曲の立て直し
 
 - `SongPlan.CURRENT_VER = 23`。追加は **Mix23.kt**（音量・広がりの定数と 4 小節の編成 `Arr23`）と `ver >= 23` の分岐・`Core18(…, v23)` の `mix23` だけ。**ver≤22 の音は変えない**。新しい判断は `h10`（salt 2300 番台）だけ。音量を変えるときは `tools/headless/`（`build.sh` → `run.sh 23` で測る）を使う。
+
+## 参考曲ライブラリ（第 1 段階：覚える・保存・画面）
+
+- ユーザーが YouTube の URL を貼るだけ（文字のお願いは受けつけない決まりは変えない）。**曲作りで型を使うのはこれからの版**（そのときは新しい ver の分岐にし、お気に入りの再現のために型の中身をログに持たせる。型は端末ごとに違い、消せるため）。
+- **RefStyle.kt**：`RefStyle(id, name, url, startSec, createdAt, enabled, likes, data)` と `RefSchema.sanitize`（bpm 118〜132・swing 0〜0.2・mode・bass（16 か 32 ステップ、deg は {0,3,5,7,10,12,-5,-2}）・kick・hats・clap・perc・hook・atmo・energy・tags・name。足りない値は補う。ベースの音が 2 未満なら捨てる）。
+- **RefLearn.kt**：動画ページから長さと説明の曲目を読み、最大 4 区間（各 60 秒）を 1 回の generateContent で聴く（`fileData`＋`videoMetadata`）。400 は ①`mediaResolution`・`mediaProcessing`・`fps` なし ②1 区間だけ、の順に簡単にする。モデル選びは AiDj（pro→flash→flash-lite、gemma は使わない）。400 ではモデルを休ませない・一覧から外さない。
+- **Prefs**：`ref_styles`（60 個まで。超えたらオフの古いものから）・`refShare`（0〜100%、初期 50）・`likeRefStyle`（曲作りから呼ぶ）。
+- **画面**：設定の AI タブの「参考曲」（`RefSection`）。
 
 ## v22：うねる低音が主役の、深いミニマル
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -469,7 +471,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                                 .border(1.dp, Pal.Border)
                                 .padding(horizontal = 8.dp, vertical = 9.dp)
                         )
-                        Hint("AIは「好みの分析」と「新しい音づくり」にだけ使います。文字でお願いすることはできません。キーがなくても、ふだんどおり鳴ります。")
+                        Hint("AIは「好みの分析」「新しい音づくり」「参考曲を覚える」にだけ使います。文字でお願いすることはできません。キーがなくても、ふだんどおり鳴ります。")
                     }
                     PxPanel("モデル", accent = Pal.Purple) {
                         Text(modelLine, color = Pal.Text, fontSize = 8.sp)
@@ -477,6 +479,8 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         if (usageLine.isNotEmpty()) Text(usageLine, color = Pal.Muted, fontSize = 8.sp)
                         Hint("モデルはDJが自動で選びます。分析と音づくりには、良いモデルをたまにだけ使います。")
                     }
+
+                    RefSection()
 
                     val lib = if (libRev >= 0) AiLib.designs() else emptyList()
                     val setCount = if (libRev >= 0) AiLib.sets().size else 0
@@ -582,7 +586,7 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
                         Hint("Silkscreen（Jason Kottke）と DotGothic16（Fontworks）は、SIL Open Font License 1.1 です。")
                     }
                     PxPanel("通信について", accent = Pal.Amber) {
-                        Hint("通信するのは、更新の確認と、AIをオンにしたときだけです。AIには評価の記録と音のパターンだけを送ります。キーはこの端末の中にだけ残ります。")
+                        Hint("通信するのは、更新の確認と、AIをオンにしたとき、参考曲を覚えさせるときだけです。AIには評価の記録と音のパターン、参考曲のURLだけを送ります。参考曲のときは、YouTubeの動画のページも読みます。キーはこの端末の中にだけ残ります。")
                     }
                 }
             }
@@ -596,6 +600,97 @@ private fun SettingsBody(onBack: () -> Unit, onPlaySeed: (Long, Int, Int, Long) 
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+/** 参考曲：URL を貼って型を覚えさせる欄と、覚えた型の一覧 */
+@Composable
+private fun RefSection() {
+    var url by remember { mutableStateOf("") }
+    var share by remember { mutableIntStateOf(Prefs.refShare) }
+    var confirmId by remember { mutableStateOf("") }
+    val status by RefLearn.status.collectAsState()
+    val busy by RefLearn.busy.collectAsState()
+    val done by RefLearn.done.collectAsState()
+    val rev by Prefs.refRev.collectAsState()
+    val styles = remember(rev) { Prefs.refStyles().asReversed() }
+    LaunchedEffect(done) { if (done > 0) url = "" }
+
+    PxPanel("参考曲", accent = Pal.Mint) {
+        Hint("公開されているYouTubeのURLを貼ると、AIが聴いて曲の型を覚えます。長いミックスは数か所だけ聴きます。")
+        BasicTextField(
+            value = url,
+            onValueChange = { url = it },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            textStyle = TextStyle(color = Pal.Text, fontSize = 12.sp, fontFamily = DotGothicFont),
+            cursorBrush = SolidColor(Pal.Mint),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Pal.Black)
+                .border(1.dp, Pal.Border)
+                .padding(horizontal = 8.dp, vertical = 9.dp)
+        )
+        PxChip(if (busy) "覚えています…" else "覚えさせる", !busy, Pal.Mint) {
+            if (!busy) RefLearn.start(url)
+        }
+        if (status.isNotEmpty()) Hint(status, Pal.Amber)
+
+        Text("参考の型を使う割合：${share}%", color = Pal.Text, fontSize = 12.sp)
+        PxSlider(share / 100f, {
+            val v = Math.round(it * 20f).coerceIn(0, 20) * 5
+            if (v != share) {
+                share = v
+                Prefs.refShare = v
+            }
+        })
+        Hint("覚えた型を曲作りに使うのは、これからの版です。")
+
+        if (styles.isEmpty()) Hint("まだありません")
+        for (r in styles) {
+            if (confirmId == r.id) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("消しますか？ " + r.name, color = Pal.Text, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconSq(Px.cross, Pal.Muted, { confirmId = "" }, size = 34)
+                    IconSq(Px.check, Pal.Mint, {
+                        Prefs.removeRefStyle(r.id)
+                        confirmId = ""
+                    }, on = true, size = 34)
+                }
+            } else {
+                RefRow(r, onToggle = { Prefs.setRefEnabled(r.id, it) }, onDelete = { confirmId = r.id })
+            }
+        }
+    }
+}
+
+/** 覚えた型 1 つ：名前、テンポ・旋法・場所、ベースの 1 小節の点の列、オン／オフ、削除 */
+@Composable
+private fun RefRow(r: RefStyle, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+    val mode = when (r.mode) {
+        "phrygian" -> "フリジアン"
+        "dorian" -> "ドリアン"
+        else -> "エオリアン"
+    }
+    val h = r.startSec / 3600
+    val m = r.startSec / 60 % 60
+    val s = (r.startSec % 60).toString().padStart(2, '0')
+    val at = if (h > 0) "$h:" + m.toString().padStart(2, '0') + ":$s" else "$m:$s"
+    val bar = r.bassBar()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(r.name, color = if (r.enabled) Pal.Text else Pal.Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${Math.round(r.bpm)} BPM · $mode · ${at}から", color = Pal.Muted, fontSize = 8.sp, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                for (i in bar.indices) {
+                    if (i > 0 && i % 4 == 0) Spacer(Modifier.size(2.dp))
+                    val c = if (bar[i] > 0) Pal.Mint.copy(alpha = 0.35f + 0.65f * bar[i] / 127f) else Pal.Card2
+                    Box(Modifier.size(7.dp).background(c))
+                }
+            }
+        }
+        PxSwitch(r.enabled, onToggle)
+        IconSq(Px.cross, Pal.Muted, onDelete, size = 28)
     }
 }
 
