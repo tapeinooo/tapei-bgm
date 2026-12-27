@@ -45,7 +45,8 @@ object Ref24Pick {
         if (h10(0, key, 2400) >= Prefs.refShare / 100f) return null
         val pool = ArrayList<RefStyle>()
         for (r in Prefs.refStyles()) if (r.enabled) pool.add(r)
-        if (Prefs.refPresetsOn) {
+        // 自分で覚えさせた型が（使える形で）ないときは、内蔵の型のスイッチに関係なく内蔵の型を使う（スイッチは隠している）
+        if (Prefs.refPresetsOn || pool.isEmpty()) {
             val likes = Prefs.presetLikes()
             for (r in RefPresets.base()) pool.add(r.copy(likes = likes[r.id] ?: 0))
         }

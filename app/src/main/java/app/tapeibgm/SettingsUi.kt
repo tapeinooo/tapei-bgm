@@ -789,9 +789,11 @@ private fun RefSection() {
         if (status.isNotEmpty()) Hint(status, Pal.Amber)
 
         Hint("型を使うかどうかと、使う割合は「再生」タブで決めます。次のトラックから効きます。")
-        SwitchRow("内蔵の型：${presetCount} 個", presetsOn) {
-            presetsOn = it
-            Prefs.refPresetsOn = it
+        Hint("内蔵の型：${presetCount} 個（アプリに入っている型。URLを入れなくても使います）")
+        // 自分で覚えさせた型があるときだけ、内蔵の型を外せる（ないときは内蔵の型を使う）
+        if (styles.isNotEmpty()) SwitchRow("URLで覚えさせた型だけを使う", !presetsOn) {
+            presetsOn = !it
+            Prefs.refPresetsOn = !it
         }
 
         if (styles.isEmpty()) Hint("まだありません")
