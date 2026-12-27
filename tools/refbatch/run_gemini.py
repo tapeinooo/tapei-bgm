@@ -59,7 +59,11 @@ def make_requests(pending, mode="spread"):
     if mode == "first":
         # 別々の動画の区間を 4 つずつ 1 回の依頼にまとめる（Gemini 2.5 以降は 1 回に動画 10 本まで）
         return [pending[i:i + MAX_CLIPS] for i in range(0, len(pending), MAX_CLIPS)]
-    """動画ごとに 4 区間ずつ。1 回目は 1 つおきに取り、全動画を一巡してから残りへ進む。"""
+    """動画ごとに 4 区間ずつ。1 回目は 1 つおきに取り、全動画を一巡してから残りへ進む。
+    later の付いた区間（盛り上がりは済んだ曲の前半）は、ほかが全部済んでから。"""
+    later = [c for c in pending if c.get("later")]
+    if later and len(later) < len(pending):
+        return make_requests([c for c in pending if not c.get("later")], mode) + make_requests(later, mode)
     by_video = {}
     for c in pending:
         by_video.setdefault(c["videoId"], []).append(c)

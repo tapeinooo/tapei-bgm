@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--per-video", type=int, default=8)
     ap.add_argument("--no-list-clips", type=int, default=6)
     ap.add_argument("--all", action="store_true", help="曲目のある動画は全曲（60 秒以上の曲）、ない動画は --no-list-clips 区間")
+    ap.add_argument("--early", action="store_true", help="--all で、曲の 40% の位置ではなく前半（15%）を聴く")
     ap.add_argument("--first", action="store_true", help="各動画の最初の曲だけ（4 本ずつまとめて 1 回で聴く）")
     ap.add_argument("--budget-hours", type=float, default=7.0, help="1 日に送る区間の合計の上限")
     a = ap.parse_args()
@@ -65,6 +66,7 @@ def main():
         sys.exit("数は正の値にしてください")
 
     data = load(VIDEOS)
+    done = load_done()
     if not data:
         sys.exit("先に list_videos.py を動かしてください")
     if a.all:
@@ -75,20 +77,28 @@ def main():
                 clips += video_clips(dict(v, tracks=[]), 1, a.no_list_clips)
                 continue
             for t in ts:
-                st = int(t["start"] + 0.4 * (t["end"] - t["start"]))
+                mid = max(t["start"], min(int(t["start"] + 0.4 * (t["end"] - t["start"])), t["end"] - CLIP_SEC))
+                # --early：曲の前半の落ち着いたところ（15% の位置。頭の 30 秒は前の曲とのつなぎなので避ける）
+                st = int(t["start"] + max(30, 0.15 * (t["end"] - t["start"]))) if a.early else mid
                 st = max(t["start"], min(st, t["end"] - CLIP_SEC))
                 clips.append({"id": clip_id(v["id"], st), "videoId": v["id"], "start": st,
-                              "end": min(st + CLIP_SEC, t["end"], v["length"]), "trackTitle": t["title"], "n": len(clips)})
+                              "end": min(st + CLIP_SEC, t["end"], v["length"]), "trackTitle": t["title"], "n": len(clips),
+                              "part": "early" if a.early else "mid",
+                              # 盛り上がりの区間がまだの曲を先に聴く（済んだ曲の前半はあとから）
+                              "_later": bool(a.early and clip_id(v["id"], mid) in done["done"])})
+        clips.sort(key=lambda c: c["_later"] if "_later" in c else False)
+        for c in clips:
+            if c.pop("_later", False):
+                c["later"] = True
     elif a.first:
         clips = [c for v in data["videos"] for c in first_clip(v)]
     else:
         clips = [c for v in data["videos"] for c in video_clips(v, a.per_video, a.no_list_clips)]
-    done = load_done()
     pending = [c for c in clips if c["id"] not in done["done"]]
     total = sum(c["end"] - c["start"] for c in clips)
     left = sum(c["end"] - c["start"] for c in pending)
     days = math.ceil(left / (a.budget_hours * 3600))
-    save(PLAN, {"budgetHours": a.budget_hours, "mode": "first" if a.first else "spread", "clips": clips})
+    save(PLAN, {"budgetHours": a.budget_hours, "mode": "first" if a.first else ("all-early" if a.early else "all") if a.all else "spread", "clips": clips})
     print("区間 %d（未処理 %d） / %.2f 時間（未処理 %.2f） / 予定日数 %d（1 日 %.1f 時間） / 本日使用済み %.2f 時間" % (
         len(clips), len(pending), total / 3600, left / 3600, days, a.budget_hours,
         done["usage"].get(today_pt(), 0) / 3600))
