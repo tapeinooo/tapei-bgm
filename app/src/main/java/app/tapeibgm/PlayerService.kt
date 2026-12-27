@@ -152,7 +152,7 @@ class PlayerService : Service() {
 
     private fun onState(np: NowPlaying) {
         if (!commandSeen) return
-        val key = "${np.playing}|${np.title}|${np.genre}|${np.keyName}|${np.bpm}|${np.drumsOnly}|${np.progName}"
+        val key = "${np.playing}|${titleLine(np)}|${np.genre}"
         if (key == lastKey) return
         lastKey = key
         val s = session
@@ -194,15 +194,17 @@ class PlayerService : Service() {
     }
 
     /** 通知・メタデータの 1 行目。v3 は「ジャンル · キー · BPM」 */
-    private fun titleLine(np: NowPlaying): String =
-        if (np.stream) "${np.genre} · ${np.keyName} · ${np.bpm}BPM" else np.title
-
-    /** 通知・メタデータの 2 行目。ドラムだけの間はそう書く */
-    private fun subLine(np: NowPlaying): String {
-        if (np.stream) return if (np.drumsOnly) "ドラムだけ" else np.progName
-        val base = "${np.genre} · ${np.keyName} · ${np.bpm}BPM"
-        return if (np.drumsOnly && np.keyName != "ドラムだけ") "$base · ドラムだけ" else base
+    /** 通知・メタデータの 1 行目：曲ごとの架空の曲名（例 "Cold Signal"）。ジャンル名や中の言葉は出さない */
+    private fun titleLine(np: NowPlaying): String = when {
+        !np.stream -> np.title
+        np.trackName.isNotEmpty() -> np.trackName
+        // v17 までの流れには曲の区切りがないので、64 小節（約 2 分）ごとに名前を変える（v8 以降の seg は 8 小節ごと）
+        np.ver >= 8 -> TrackName.of(np.seed, (np.seg / 8).toLong())
+        else -> TrackName.of(np.seed, np.seg.toLong())
     }
+
+    /** 通知・メタデータの 2 行目（アーティスト）：たぺいのDJ */
+    private fun subLine(np: NowPlaying): String = "たぺいのDJ"
 
     private fun notifyNow(np: NowPlaying) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

@@ -1701,6 +1701,7 @@ fun nowPlaying18(
         ver = p.ver,
         seg = bar / 8,
         mask = mask,
+        trackName = if (t != null) TrackName.of(seed, t.start.toLong()) else "",
         genre = "ミニマルテクノ",
         keyName = "$key $cam",
         bpm = bpm,

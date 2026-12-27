@@ -24,6 +24,8 @@ import kotlin.random.Random
 data class NowPlaying(
     val playing: Boolean = false,
     val title: String = "たぺいのDJ",
+    /** ロック画面・通知に出す架空の曲名（v18 以降の流れ。空なら PlayerService が種から作る） */
+    val trackName: String = "",
     val seed: Long = 0L,
     val ver: Int = 1,
     /** v3 の流れの何区間目か（お気に入りに保存する） */
